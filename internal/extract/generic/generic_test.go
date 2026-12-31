@@ -527,6 +527,20 @@ func TestExtractPageShapes(t *testing.T) {
 			ingredients: []string{"2 cups flour", "1 egg"},
 			steps:       []string{"Mix.", "Bake."},
 		},
+		{
+			site:        "item directly inside an item",
+			html:        `<h1>x</h1><div class="ingredients"><ul><li>flour</li></ul></div><div class="directions"><li>Mix.<blockquote><li>Bake.</li></blockquote>Rest.</li></div>`,
+			name:        "x",
+			ingredients: []string{"flour"},
+			steps:       []string{"Mix. Rest.", "Bake."},
+		},
+		{
+			site:        "item inside a definition term",
+			html:        `<h1>x</h1><div class="ingredients"><ul><li>flour</li></ul></div><div class="directions"><dl><dt><li>Mix.</li></dt></dl></div>`,
+			name:        "x",
+			ingredients: []string{"flour"},
+			steps:       []string{"Mix."},
+		},
 	}
 	for _, c := range cases {
 		r, ok := Extract(parse(t, c.html))

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -137,6 +138,19 @@ type indexRecentRecipe struct {
 	Domain    string
 }
 
+// render buffers the page so a template error becomes a clean 500, not half a page.
+func (s *Server) render(w http.ResponseWriter, status int, name string, data any) {
+	var buf bytes.Buffer
+	if err := s.templates.ExecuteTemplate(&buf, name, data); err != nil {
+		log.Printf("render %s: %v", name, err)
+		http.Error(w, "something went wrong rendering this page", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	buf.WriteTo(w)
+}
+
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	targetURL := r.URL.Query().Get("url")
 	if targetURL != "" {
@@ -172,7 +186,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"BaseURL":  s.baseURL,
 		"Recent":   recentRecipes,
 	}
-	s.templates.ExecuteTemplate(w, "index_page", data)
+	s.render(w, http.StatusOK, "index_page", data)
 }
 
 func (s *Server) handleRecipeQuery(w http.ResponseWriter, r *http.Request) {
@@ -248,8 +262,7 @@ func (s *Server) handleRecipePath(w http.ResponseWriter, r *http.Request) {
 		"GitHash":   s.gitHash,
 		"BaseURL":   s.baseURL,
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	s.templates.ExecuteTemplate(w, "loading_page", data)
+	s.render(w, http.StatusOK, "loading_page", data)
 }
 
 func (s *Server) startExtraction(targetURL string) {
@@ -290,8 +303,7 @@ func (s *Server) handleUserscript(w http.ResponseWriter, r *http.Request) {
 		"GitHash": s.gitHash,
 		"BaseURL": s.baseURL,
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	s.templates.ExecuteTemplate(w, "userscript_page", data)
+	s.render(w, http.StatusOK, "userscript_page", data)
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -362,8 +374,7 @@ func (s *Server) renderRecipe(w http.ResponseWriter, recipe *models.Recipe, targ
 		"BaseURL":    s.baseURL,
 		"IsFlagged":  s.cache.IsFlagged(targetURL),
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	s.templates.ExecuteTemplate(w, "recipe_page", data)
+	s.render(w, http.StatusOK, "recipe_page", data)
 }
 
 func (s *Server) handleCookView(w http.ResponseWriter, r *http.Request) {
@@ -400,8 +411,7 @@ func (s *Server) handleCookView(w http.ResponseWriter, r *http.Request) {
 		"GitHash":    s.gitHash,
 		"BaseURL":   s.baseURL,
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	s.templates.ExecuteTemplate(w, "cook_page", data)
+	s.render(w, http.StatusOK, "cook_page", data)
 }
 
 func (s *Server) handleCookExport(w http.ResponseWriter, r *http.Request) {
@@ -465,8 +475,7 @@ func (s *Server) handleFlag(w http.ResponseWriter, r *http.Request) {
 		"GitHash":   s.gitHash,
 		"BaseURL":   s.baseURL,
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	s.templates.ExecuteTemplate(w, "flag_page", data)
+	s.render(w, http.StatusOK, "flag_page", data)
 }
 
 func (s *Server) handleFlagged(w http.ResponseWriter, r *http.Request) {
@@ -494,8 +503,7 @@ func (s *Server) handleFlagged(w http.ResponseWriter, r *http.Request) {
 		"BaseURL":  s.baseURL,
 		"Flagged":  recipes,
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	s.templates.ExecuteTemplate(w, "flagged_page", data)
+	s.render(w, http.StatusOK, "flagged_page", data)
 }
 
 func (s *Server) renderError(w http.ResponseWriter, errMsg, sourceURL string) {
@@ -505,9 +513,7 @@ func (s *Server) renderError(w http.ResponseWriter, errMsg, sourceURL string) {
 		"BaseURL":   s.baseURL,
 		"GitHash":   s.gitHash,
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusBadGateway)
-	s.templates.ExecuteTemplate(w, "error_page", data)
+	s.render(w, http.StatusBadGateway, "error_page", data)
 }
 
 func fmtDuration(iso string) string {

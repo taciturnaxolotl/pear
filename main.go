@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"os"
 	"strings"
@@ -52,7 +53,6 @@ func main() {
 
 	tmpl, err := template.New("").Funcs(template.FuncMap{
 		"fmtDuration": fmtDuration,
-		"isoToSeconds": isoToSeconds,
 		"cleanSource": cleanSource,
 		"renderStep":  renderStep,
 		"cookHighlight": cookHighlight,
@@ -516,53 +516,30 @@ func (s *Server) renderError(w http.ResponseWriter, errMsg, sourceURL string) {
 	s.render(w, http.StatusBadGateway, "error_page", data)
 }
 
+var isoDuration = regexp.MustCompile(`^P(?:0+Y)?(?:0+M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?)?$`)
+
+// fmtDuration returns "" for a zero duration, which sites use to mean "not given".
 func fmtDuration(iso string) string {
-	if !strings.HasPrefix(iso, "PT") {
+	m := isoDuration.FindStringSubmatch(iso)
+	if m == nil {
 		return iso
 	}
-	d := strings.TrimPrefix(iso, "PT")
+	secs := 0
+	for i, unit := range []int{86400, 3600, 60, 1} {
+		n, _ := strconv.Atoi(m[i+1])
+		secs += n * unit
+	}
 	var parts []string
-	if h := before(d, "H"); h != "" {
-		parts = append(parts, h+"h")
-		d = after(d, "H")
-	}
-	if m := before(d, "M"); m != "" {
-		parts = append(parts, m+"m")
-		d = after(d, "M")
-	}
-	if s := before(d, "S"); s != "" {
-		parts = append(parts, s+"s")
-	}
-	if len(parts) == 0 {
-		return iso
+	for _, u := range []struct {
+		secs int
+		name string
+	}{{86400, "d"}, {3600, "h"}, {60, "m"}, {1, "s"}} {
+		if n := secs / u.secs; n > 0 {
+			parts = append(parts, strconv.Itoa(n)+u.name)
+		}
+		secs %= u.secs
 	}
 	return strings.Join(parts, " ")
-}
-
-func isoToSeconds(iso string) int {
-	if !strings.HasPrefix(iso, "PT") {
-		return 0
-	}
-	d := strings.TrimPrefix(iso, "PT")
-	secs := 0
-	if h := before(d, "H"); h != "" {
-		if v, err := strconv.Atoi(h); err == nil {
-			secs += v * 3600
-		}
-		d = after(d, "H")
-	}
-	if m := before(d, "M"); m != "" {
-		if v, err := strconv.Atoi(m); err == nil {
-			secs += v * 60
-		}
-		d = after(d, "M")
-	}
-	if s := before(d, "S"); s != "" {
-		if v, err := strconv.Atoi(s); err == nil {
-			secs += v
-		}
-	}
-	return secs
 }
 
 func cleanSource(rawURL string) map[string]string {
@@ -579,22 +556,6 @@ func cleanSource(rawURL string) map[string]string {
 		path = path[:32] + "…"
 	}
 	return map[string]string{"host": host, "path": path}
-}
-
-func before(s, sep string) string {
-	i := strings.Index(s, sep)
-	if i < 0 {
-		return ""
-	}
-	return s[:i]
-}
-
-func after(s, sep string) string {
-	i := strings.Index(s, sep)
-	if i < 0 {
-		return s
-	}
-	return s[i+len(sep):]
 }
 
 func renderStep(text string, ingredients []models.Ingredient, lang string) template.HTML {

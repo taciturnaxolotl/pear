@@ -74,3 +74,19 @@ func TestPageSizeLimitThroughFlareSolver(t *testing.T) {
 		}
 	}
 }
+
+func TestEndlessFlareSolverReplyIsCutOff(t *testing.T) {
+	blocked := serve(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	solver := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		chunk := []byte(strings.Repeat(" ", 1<<20))
+		for range 1000 {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	})
+	p := &Pipeline{client: http.DefaultClient, flareSolverURL: solver}
+	if res := p.Extract(blocked); !errors.Is(res.Error, errPageTooLarge) {
+		t.Errorf("got %v", res.Error)
+	}
+}

@@ -3,6 +3,8 @@ package models
 import (
 	"html"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -55,6 +57,31 @@ func tidyText(s string) string {
 	return doubledParens.ReplaceAllString(s, "($1)")
 }
 
+// The space before a number is optional: lost line breaks leave "paper.3. In a bowl".
+var stepMarker = regexp.MustCompile(`(?:^|\n|[.!?:;)\]"”])\s*(\d{1,2})[.)]\s*(\p{L})`)
+
+// splitNumberedSteps splits text that opens with "1." wherever the count continues.
+func splitNumberedSteps(s string) []string {
+	s = strings.TrimSpace(s)
+	var steps []string
+	body := 0
+	for _, m := range stepMarker.FindAllStringSubmatchIndex(s, -1) {
+		number, opensText := s[m[2]:m[3]], m[2] == 0
+		if number != strconv.Itoa(len(steps)+1) || opensText != (len(steps) == 0) {
+			continue
+		}
+		if len(steps) > 0 {
+			steps[len(steps)-1] = strings.TrimSpace(s[body:m[2]])
+		}
+		body = m[4]
+		steps = append(steps, s[body:])
+	}
+	if len(steps) < 2 {
+		return []string{s}
+	}
+	return steps
+}
+
 func (r *Recipe) Normalize() {
 	r.Name = tidyText(r.Name)
 	r.Description = tidyText(r.Description)
@@ -63,7 +90,11 @@ func (r *Recipe) Normalize() {
 		r.Ingredients[i].Name = tidyText(r.Ingredients[i].Name)
 		r.Ingredients[i].Group = tidyText(r.Ingredients[i].Group)
 	}
-	for i := range r.Instructions {
-		r.Instructions[i].Text = tidyText(r.Instructions[i].Text)
+	var steps []Instruction
+	for _, step := range r.Instructions {
+		for _, text := range splitNumberedSteps(tidyText(step.Text)) {
+			steps = append(steps, Instruction{Text: text})
+		}
 	}
+	r.Instructions = steps
 }

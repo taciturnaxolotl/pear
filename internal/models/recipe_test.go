@@ -1,6 +1,9 @@
 package models
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestTidyTextCollapsesDoubledParens(t *testing.T) {
 	cases := []struct{ in, want string }{
@@ -49,3 +52,40 @@ func TestNormalizeReachesEveryField(t *testing.T) {
 }
 
 func containsDoubled(s string) bool { return doubledParens.MatchString(s) }
+
+func TestNormalizeSplitsNumberedSteps(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		// halfbakedharvest.com: the whole method in one step, line breaks lost
+		{
+			"1. Combine all the spices. 2. Preheat the oven to 350° F. Line a 9×5 inch pan with parchment paper.3. Add 1 tablespoon chai spice. Bake for 60-70 minutes.4. Slice.",
+			[]string{
+				"Combine all the spices.",
+				"Preheat the oven to 350° F. Line a 9×5 inch pan with parchment paper.",
+				"Add 1 tablespoon chai spice. Bake for 60-70 minutes.",
+				"Slice.",
+			},
+		},
+		{"1) Mix\n2) Bake", []string{"Mix", "Bake"}},
+
+		// ordinary steps must survive untouched
+		{"Add 1.5 cups flour. 2. Stir.", []string{"Add 1.5 cups flour. 2. Stir."}},
+		{"1. Mix for 2. Then rest.", []string{"1. Mix for 2. Then rest."}},
+		{"1. Mix. 3. Bake.", []string{"1. Mix. 3. Bake."}},
+		{"2. Preheat the oven.", []string{"2. Preheat the oven."}},
+		{"Use 2 bowls. 1. Mix. 2. Bake.", []string{"Use 2 bowls. 1. Mix. 2. Bake."}},
+	}
+	for _, c := range cases {
+		r := &Recipe{Instructions: []Instruction{{Text: c.in}}}
+		r.Normalize()
+		var got []string
+		for _, step := range r.Instructions {
+			got = append(got, step.Text)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("Normalize(%q)\n  got  %q\n  want %q", c.in, got, c.want)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package extract
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +21,24 @@ import (
 )
 
 var htmlLangRe = regexp.MustCompile(`(?i)<html[^>]*\blang=["']([a-zA-Z-]+)`)
+
+// maxPageBytes is well above real recipe pages, which reach about 1.5 MB. Reading time
+// grows with size, so this also bounds what a hostile page can cost.
+const maxPageBytes = 4 << 20
+
+var errPageTooLarge = fmt.Errorf("page is larger than %d MB", maxPageBytes>>20)
+
+// readLimited fails on an oversized body, since cutting it short could drop steps.
+func readLimited(r io.Reader, limit int64) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > limit {
+		return nil, errPageTooLarge
+	}
+	return body, nil
+}
 
 type Pipeline struct {
 	client         *http.Client
@@ -52,10 +71,10 @@ type Result struct {
 func (p *Pipeline) Extract(targetURL string) *Result {
 	body, err := p.fetch(targetURL)
 	if err != nil {
-		if p.flareSolverURL != "" {
+		if p.flareSolverURL != "" && !errors.Is(err, errPageTooLarge) {
 			flareBody, flareErr := p.fetchViaFlareSolver(targetURL)
 			if flareErr != nil {
-				return &Result{Error: fmt.Errorf("fetching page: %w (flaresolverr: %v)", err, flareErr)}
+				return &Result{Error: fmt.Errorf("fetching page: %w (flaresolverr: %w)", err, flareErr)}
 			}
 			body = flareBody
 		} else {
@@ -143,7 +162,7 @@ func (p *Pipeline) fetch(url string) (string, error) {
 		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readLimited(resp.Body, maxPageBytes)
 	if err != nil {
 		return "", err
 	}
@@ -171,7 +190,8 @@ func (p *Pipeline) fetchViaFlareSolver(targetURL string) (string, error) {
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	// The page arrives inside JSON, where escaping can triple its size.
+	body, err := readLimited(resp.Body, 3*maxPageBytes)
 	if err != nil {
 		return "", fmt.Errorf("reading flaresolverr response: %w", err)
 	}
@@ -190,6 +210,10 @@ func (p *Pipeline) fetchViaFlareSolver(targetURL string) (string, error) {
 
 	if result.Status != "ok" {
 		return "", fmt.Errorf("flaresolverr: %s", result.Message)
+	}
+
+	if len(result.Solution.Response) > maxPageBytes {
+		return "", errPageTooLarge
 	}
 
 	return result.Solution.Response, nil

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"tangled.org/dunkirk.sh/pear/internal/extract/dom"
 	"tangled.org/dunkirk.sh/pear/internal/models"
 
 	"golang.org/x/net/html"
@@ -15,7 +16,7 @@ func Extract(body string) (*models.Recipe, bool) {
 		return nil, false
 	}
 
-	container := findByClass(doc, "recipeV2-container")
+	container := dom.FindByClass(doc, "recipeV2-container")
 	if container == nil {
 		return nil, false
 	}
@@ -56,7 +57,7 @@ func extractIngredients(n *html.Node) []models.Ingredient {
 	var ingredients []models.Ingredient
 	var f func(*html.Node)
 	f = func(n *html.Node) {
-		if n.Type == html.ElementNode && hasClass(n, "card-ingredient") {
+		if n.Type == html.ElementNode && dom.HasClass(n, "card-ingredient") {
 			ing := parseCardIngredient(n)
 			if ing.Name != "" {
 				ingredients = append(ingredients, ing)
@@ -127,10 +128,10 @@ func extractInstructions(n *html.Node) []models.Instruction {
 	var steps []models.Instruction
 	var f func(*html.Node)
 	f = func(n *html.Node) {
-		if n.Type == html.ElementNode && hasClass(n, "recipe-step-list__container") {
+		if n.Type == html.ElementNode && dom.HasClass(n, "recipe-step-list__container") {
 			p := findFirst(n, "p")
 			if p != nil {
-				text := textContent(p)
+				text := dom.Text(p)
 				if text != "" {
 					steps = append(steps, models.Instruction{Text: text})
 				}
@@ -146,7 +147,7 @@ func extractInstructions(n *html.Node) []models.Instruction {
 }
 
 func findServings(n *html.Node) (string, string) {
-	counter := findByClass(n, "mrtn-recette_ingredients-counter")
+	counter := dom.FindByClass(n, "mrtn-recette_ingredients-counter")
 	if counter == nil {
 		return "", ""
 	}
@@ -174,14 +175,14 @@ func findCookTime(n *html.Node) string {
 }
 
 func findTimes(n *html.Node) (total, rest, prep, cook string) {
-	container := findByClass(n, "recipe-preparation__time")
+	container := dom.FindByClass(n, "recipe-preparation__time")
 	if container == nil {
 		return
 	}
-	if t := findByClass(container, "time__total"); t != nil {
-		total = textContent(t)
+	if t := dom.FindByClass(container, "time__total"); t != nil {
+		total = dom.Text(t)
 	}
-	details := findByClass(container, "time__details")
+	details := dom.FindByClass(container, "time__details")
 	if details == nil {
 		return
 	}
@@ -191,8 +192,8 @@ func findTimes(n *html.Node) (total, rest, prep, cook string) {
 		}
 		children := getChildElements(c)
 		if len(children) == 2 {
-			label := strings.ToLower(textContent(children[0]))
-			value := textContent(children[1])
+			label := strings.ToLower(dom.Text(children[0]))
+			value := dom.Text(children[1])
 			if strings.Contains(label, "préparation") || strings.Contains(label, "prep") {
 				prep = value
 			} else if strings.Contains(label, "cuisson") || strings.Contains(label, "cook") {
@@ -216,7 +217,7 @@ func getChildElements(n *html.Node) []*html.Node {
 }
 
 func findRecipeImage(n *html.Node) string {
-	viewer := findByClass(n, "recipe-media-viewer")
+	viewer := dom.FindByClass(n, "recipe-media-viewer")
 	if viewer == nil {
 		return ""
 	}
@@ -225,9 +226,9 @@ func findRecipeImage(n *html.Node) string {
 	var f func(*html.Node)
 	f = func(n *html.Node) {
 		if n.Type == html.ElementNode && n.Data == "img" {
-			src := getAttr(n, "data-src")
+			src := dom.Attr(n, "data-src")
 			if src == "" {
-				src = getAttr(n, "src")
+				src = dom.Attr(n, "src")
 			}
 			if src == "" || strings.Contains(src, "lazyload") || strings.Contains(src, "w40h40") || strings.Contains(src, "w79h79") || strings.Contains(src, "w157h157") || strings.Contains(src, "w75h75") || strings.Contains(src, "w150h150") {
 				for c := n.FirstChild; c != nil; c = c.NextSibling {
@@ -260,45 +261,12 @@ func findRecipeImage(n *html.Node) string {
 	return best
 }
 
-func findByClass(n *html.Node, class string) *html.Node {
-	if hasClass(n, class) {
-		return n
-	}
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if found := findByClass(c, class); found != nil {
-			return found
-		}
-	}
-	return nil
-}
-
-func hasClass(n *html.Node, class string) bool {
-	for _, attr := range n.Attr {
-		if attr.Key == "class" {
-			for _, c := range strings.Fields(attr.Val) {
-				if c == class {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-func findTextByClass(n *html.Node, class string) string {
-	found := findByClass(n, class)
-	if found == nil {
-		return ""
-	}
-	return textContent(found)
-}
-
 func findFirstByTag(n *html.Node, tag string) string {
 	found := findFirst(n, tag)
 	if found == nil {
 		return ""
 	}
-	return textContent(found)
+	return dom.Text(found)
 }
 
 func findFirst(n *html.Node, tag string) *html.Node {
@@ -311,24 +279,4 @@ func findFirst(n *html.Node, tag string) *html.Node {
 		}
 	}
 	return nil
-}
-
-func textContent(n *html.Node) string {
-	if n.Type == html.TextNode {
-		return n.Data
-	}
-	var sb strings.Builder
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		sb.WriteString(textContent(c))
-	}
-	return strings.TrimSpace(sb.String())
-}
-
-func getAttr(n *html.Node, key string) string {
-	for _, attr := range n.Attr {
-		if attr.Key == key {
-			return attr.Val
-		}
-	}
-	return ""
 }

@@ -3,6 +3,7 @@ package hrecipe
 import (
 	"strings"
 
+	"tangled.org/dunkirk.sh/pear/internal/extract/dom"
 	"tangled.org/dunkirk.sh/pear/internal/extract/schema"
 	"tangled.org/dunkirk.sh/pear/internal/models"
 
@@ -15,7 +16,7 @@ func Extract(body string) (*models.Recipe, bool) {
 		return nil, false
 	}
 
-	recipeNode := findByClass(doc, "h-recipe")
+	recipeNode := dom.FindByClass(doc, "h-recipe")
 	if recipeNode == nil {
 		return nil, false
 	}
@@ -68,8 +69,8 @@ func findDescriptionFallback(n *html.Node) string {
 	f = func(n *html.Node) string {
 		if n.Type == html.ElementNode {
 			if n.Data == "aside" || n.Data == "p" {
-				if !hasClass(n, "p-ingredient") && !hasClass(n, "e-instructions") && !hasClass(n, "p-name") && !hasClass(n, "p-yield") && !hasClass(n, "dt-duration") {
-					text := textContent(n)
+				if !dom.HasClass(n, "p-ingredient") && !dom.HasClass(n, "e-instructions") && !dom.HasClass(n, "p-name") && !dom.HasClass(n, "p-yield") && !dom.HasClass(n, "dt-duration") {
+					text := dom.Text(n)
 					if len(text) > 20 {
 						return text
 					}
@@ -86,45 +87,20 @@ func findDescriptionFallback(n *html.Node) string {
 	return f(n)
 }
 
-func findByClass(n *html.Node, class string) *html.Node {
-	if hasClass(n, class) {
-		return n
-	}
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if found := findByClass(c, class); found != nil {
-			return found
-		}
-	}
-	return nil
-}
-
-func hasClass(n *html.Node, class string) bool {
-	for _, attr := range n.Attr {
-		if attr.Key == "class" {
-			for _, c := range strings.Fields(attr.Val) {
-				if c == class {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
 func findTextByClass(n *html.Node, class string) string {
-	found := findByClass(n, class)
+	found := dom.FindByClass(n, class)
 	if found == nil {
 		return ""
 	}
-	return textContent(found)
+	return dom.Text(found)
 }
 
 func findAllTextByClass(n *html.Node, class string) []string {
 	var results []string
 	var f func(*html.Node)
 	f = func(n *html.Node) {
-		if hasClass(n, class) {
-			results = append(results, textContent(n))
+		if dom.HasClass(n, class) {
+			results = append(results, dom.Text(n))
 			return
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
@@ -136,35 +112,19 @@ func findAllTextByClass(n *html.Node, class string) []string {
 }
 
 func findAttrByClass(n *html.Node, class, attr string) string {
-	found := findByClass(n, class)
+	found := dom.FindByClass(n, class)
 	if found == nil {
 		return ""
 	}
-	for _, a := range found.Attr {
-		if a.Key == attr {
-			return a.Val
-		}
-	}
-	return ""
+	return dom.Attr(found, attr)
 }
 
 func findInnerHTMLByClass(n *html.Node, class string) string {
-	found := findByClass(n, class)
+	found := dom.FindByClass(n, class)
 	if found == nil {
 		return ""
 	}
 	return innerText(found)
-}
-
-func textContent(n *html.Node) string {
-	if n.Type == html.TextNode {
-		return n.Data
-	}
-	var sb strings.Builder
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		sb.WriteString(textContent(c))
-	}
-	return strings.TrimSpace(sb.String())
 }
 
 func innerText(n *html.Node) string {

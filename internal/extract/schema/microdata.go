@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"tangled.org/dunkirk.sh/pear/internal/extract/dom"
 	"tangled.org/dunkirk.sh/pear/internal/models"
 
 	"golang.org/x/net/html"
@@ -102,19 +103,19 @@ func getMicrodataProp(n *html.Node, prop string) string {
 					if node.Data == "img" {
 						result = getImgSrc(node)
 						if result == "" {
-							result = getAttrVal(node, "content")
+							result = dom.Attr(node, "content")
 						}
 					} else if node.Data == "meta" {
-						result = getAttrVal(node, "content")
+						result = dom.Attr(node, "content")
 					} else if node.Data == "time" {
-						result = getAttrVal(node, "datetime")
+						result = dom.Attr(node, "datetime")
 						if result == "" {
-							result = textContent(node)
+							result = dom.Text(node)
 						}
 					} else if node.Data == "link" {
-						result = getAttrVal(node, "href")
+						result = dom.Attr(node, "href")
 					} else {
-						result = textContent(node)
+						result = dom.Text(node)
 					}
 					return
 				}
@@ -139,10 +140,10 @@ func getMicrodataImageProp(n *html.Node) string {
 							return src
 						}
 					}
-					if href := getAttrVal(node, "href"); href != "" {
+					if href := dom.Attr(node, "href"); href != "" {
 						return href
 					}
-					if content := getAttrVal(node, "content"); content != "" {
+					if content := dom.Attr(node, "content"); content != "" {
 						return content
 					}
 				}
@@ -169,9 +170,9 @@ func getAllMicrodataProps(n *html.Node, prop string) []string {
 					if node.Data == "img" {
 						text = getImgSrc(node)
 					} else if node.Data == "meta" {
-						text = getAttrVal(node, "content")
+						text = dom.Attr(node, "content")
 					} else {
-						text = textContent(node)
+						text = dom.Text(node)
 					}
 					text = strings.TrimSpace(text)
 					if text != "" {
@@ -190,35 +191,15 @@ func getAllMicrodataProps(n *html.Node, prop string) []string {
 }
 
 func getImgSrc(n *html.Node) string {
-	if src := getAttrVal(n, "data-lazy-src"); src != "" && !strings.HasPrefix(src, "data:") {
+	if src := dom.Attr(n, "data-lazy-src"); src != "" && !strings.HasPrefix(src, "data:") {
 		return src
 	}
-	if src := getAttrVal(n, "data-src"); src != "" && !strings.HasPrefix(src, "data:") {
+	if src := dom.Attr(n, "data-src"); src != "" && !strings.HasPrefix(src, "data:") {
 		return src
 	}
-	src := getAttrVal(n, "src")
+	src := dom.Attr(n, "src")
 	if src != "" && !strings.HasPrefix(src, "data:") {
 		return src
 	}
 	return ""
-}
-
-func getAttrVal(n *html.Node, key string) string {
-	for _, attr := range n.Attr {
-		if attr.Key == key {
-			return attr.Val
-		}
-	}
-	return ""
-}
-
-func textContent(n *html.Node) string {
-	if n.Type == html.TextNode {
-		return n.Data
-	}
-	var sb strings.Builder
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		sb.WriteString(textContent(c))
-	}
-	return strings.TrimSpace(sb.String())
 }

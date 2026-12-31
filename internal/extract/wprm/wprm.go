@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"tangled.org/dunkirk.sh/pear/internal/extract/dom"
 	"tangled.org/dunkirk.sh/pear/internal/models"
 
 	"golang.org/x/net/html"
@@ -35,7 +36,7 @@ func findWPRMData(n *html.Node) map[string]json.RawMessage {
 	var f func(*html.Node) map[string]json.RawMessage
 	f = func(n *html.Node) map[string]json.RawMessage {
 		if n.Type == html.ElementNode && n.Data == "script" {
-			text := collectText(n)
+			text := dom.Text(n)
 			if m := wprmRe.FindStringSubmatch(text); len(m) == 2 {
 				var data map[string]json.RawMessage
 				if json.Unmarshal([]byte(m[1]), &data) == nil {
@@ -51,17 +52,6 @@ func findWPRMData(n *html.Node) map[string]json.RawMessage {
 		return nil
 	}
 	return f(n)
-}
-
-func collectText(n *html.Node) string {
-	if n.Type == html.TextNode {
-		return n.Data
-	}
-	var sb strings.Builder
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		sb.WriteString(collectText(c))
-	}
-	return sb.String()
 }
 
 func parseWPRMRecipe(raw json.RawMessage) *models.Recipe {

@@ -3,6 +3,7 @@ package generic
 import (
 	"strings"
 
+	"tangled.org/dunkirk.sh/pear/internal/extract/dom"
 	"tangled.org/dunkirk.sh/pear/internal/extract/schema"
 	"tangled.org/dunkirk.sh/pear/internal/models"
 
@@ -20,7 +21,7 @@ func Extract(body string) (*models.Recipe, bool) {
 
 	found := false
 
-	if name := findByClass(doc, "recipe-title", "recipe-name"); name != "" {
+	if name := findTextByClass(doc, "recipe-title", "recipe-name"); name != "" {
 		recipe.Name = name
 		found = true
 	}
@@ -32,7 +33,7 @@ func Extract(body string) (*models.Recipe, bool) {
 	} else if img := findByMetaContent(doc, "og:image"); img != "" {
 		recipe.ImageURL = img
 	}
-	if yield := findByClass(doc, "serves"); yield != "" {
+	if yield := findTextByClass(doc, "serves"); yield != "" {
 		recipe.Yield = strings.TrimPrefix(yield, "Serves ")
 	}
 
@@ -69,14 +70,14 @@ func Extract(body string) (*models.Recipe, bool) {
 	return recipe, true
 }
 
-func findByClass(n *html.Node, classes ...string) string {
+func findTextByClass(n *html.Node, classes ...string) string {
 	var result string
 	var f func(*html.Node)
 	f = func(n *html.Node) {
 		if n.Type == html.ElementNode {
 			for _, class := range classes {
-				if hasClass(n, class) {
-					result = textContent(n)
+				if dom.HasClass(n, class) {
+					result = dom.Text(n)
 					return
 				}
 			}
@@ -90,19 +91,6 @@ func findByClass(n *html.Node, classes ...string) string {
 	}
 	f(n)
 	return result
-}
-
-func hasClass(n *html.Node, class string) bool {
-	for _, attr := range n.Attr {
-		if attr.Key == "class" {
-			for _, c := range strings.Fields(attr.Val) {
-				if c == class {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 func findByMetaContent(n *html.Node, name string) string {
@@ -164,7 +152,7 @@ func findByItempropImage(n *html.Node) string {
 }
 
 func collectIngredients(n *html.Node) []string {
-	container := findNodeByClass(n, "ingredients", "recipe-ingredients")
+	container := dom.FindByClass(n, "ingredients", "recipe-ingredients")
 	if container == nil {
 		return nil
 	}
@@ -174,7 +162,7 @@ func collectIngredients(n *html.Node) []string {
 }
 
 func collectInstructions(n *html.Node) []string {
-	container := findNodeByClass(n, "directions", "instructions", "recipe-instructions", "recipe-directions")
+	container := dom.FindByClass(n, "directions", "instructions", "recipe-instructions", "recipe-directions")
 	if container == nil {
 		return nil
 	}
@@ -183,30 +171,10 @@ func collectInstructions(n *html.Node) []string {
 	return items
 }
 
-func findNodeByClass(n *html.Node, classes ...string) *html.Node {
-	var f func(*html.Node) *html.Node
-	f = func(n *html.Node) *html.Node {
-		if n.Type == html.ElementNode {
-			for _, class := range classes {
-				if hasClass(n, class) {
-					return n
-				}
-			}
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			if found := f(c); found != nil {
-				return found
-			}
-		}
-		return nil
-	}
-	return f(n)
-}
-
 func collectParagraphsAndListItems(n *html.Node, items *[]string) {
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if c.Type == html.ElementNode && (c.Data == "p" || c.Data == "li") {
-			text := strings.TrimSpace(textContent(c))
+			text := strings.TrimSpace(dom.Text(c))
 			if text != "" {
 				*items = append(*items, text)
 			}
@@ -214,15 +182,4 @@ func collectParagraphsAndListItems(n *html.Node, items *[]string) {
 			collectParagraphsAndListItems(c, items)
 		}
 	}
-}
-
-func textContent(n *html.Node) string {
-	if n.Type == html.TextNode {
-		return n.Data
-	}
-	var sb strings.Builder
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		sb.WriteString(textContent(c))
-	}
-	return strings.TrimSpace(sb.String())
 }

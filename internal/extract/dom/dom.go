@@ -47,3 +47,20 @@ func Text(n *html.Node) string {
 	}
 	return strings.TrimSpace(sb.String())
 }
+
+// Meta returns the first non-empty <meta> content whose name or property is in names.
+func Meta(n *html.Node, names ...string) string {
+	if n.Type == html.ElementNode && n.Data == "meta" {
+		if slices.Contains(names, Attr(n, "name")) || slices.Contains(names, Attr(n, "property")) {
+			if content := Attr(n, "content"); content != "" {
+				return content
+			}
+		}
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if content := Meta(c, names...); content != "" {
+			return content
+		}
+	}
+	return ""
+}

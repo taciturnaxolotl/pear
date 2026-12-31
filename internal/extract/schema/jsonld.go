@@ -26,9 +26,9 @@ func Extract(body string) (*models.Recipe, bool) {
 		if recipe != nil {
 			recipe.ExtractionMethod = "schema.org"
 			if recipe.Description == "" {
-				recipe.Description = findMetaDescription(doc)
+				recipe.Description = dom.Meta(doc, "description", "og:description")
 			}
-			if ogImg := findMetaImage(doc); ogImg != "" {
+			if ogImg := dom.Meta(doc, "og:image"); ogImg != "" {
 				recipe.ImageURL = ogImg
 			}
 			if recipe.ImageURL == "" || looksSmall(recipe.ImageURL) {
@@ -41,38 +41,6 @@ func Extract(body string) (*models.Recipe, bool) {
 	}
 
 	return nil, false
-}
-
-func findMetaDescription(n *html.Node) string {
-	var f func(*html.Node) string
-	f = func(n *html.Node) string {
-		if n.Type == html.ElementNode && n.Data == "meta" {
-			name := ""
-			prop := ""
-			content := ""
-			for _, a := range n.Attr {
-				if a.Key == "name" {
-					name = a.Val
-				}
-				if a.Key == "property" {
-					prop = a.Val
-				}
-				if a.Key == "content" {
-					content = a.Val
-				}
-			}
-			if name == "description" || prop == "og:description" {
-				return content
-			}
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			if desc := f(c); desc != "" {
-				return desc
-			}
-		}
-		return ""
-	}
-	return f(n)
 }
 
 func findJSONLDScripts(n *html.Node) []string {
@@ -222,37 +190,6 @@ var smallImageRe = regexp.MustCompile(`[-_]sm\b|[-_]thumb(?:nail)?\b|[-_]small\b
 
 func looksSmall(u string) bool {
 	return smallImageRe.MatchString(u)
-}
-
-func findMetaImage(n *html.Node) string {
-	var result string
-	var f func(*html.Node)
-	f = func(n *html.Node) {
-		if n.Type == html.ElementNode && n.Data == "meta" {
-			prop := ""
-			content := ""
-			for _, a := range n.Attr {
-				if a.Key == "property" {
-					prop = a.Val
-				}
-				if a.Key == "content" {
-					content = a.Val
-				}
-			}
-			if prop == "og:image" && content != "" {
-				result = content
-				return
-			}
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			f(c)
-			if result != "" {
-				return
-			}
-		}
-	}
-	f(n)
-	return result
 }
 
 type imgCandidate struct {

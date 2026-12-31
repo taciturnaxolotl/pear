@@ -306,11 +306,18 @@ func (s *Server) handleUserscript(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "userscript_page", data)
 }
 
+func writeStatus(w http.ResponseWriter, ready bool, errMsg string) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(struct {
+		Ready bool   `json:"ready"`
+		Error string `json:"error,omitempty"`
+	}{ready, errMsg})
+}
+
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	targetURL := r.URL.Query().Get("url")
 	if targetURL == "" {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"ready":false,"error":"missing url"}`))
+		writeStatus(w, false, "missing url")
 		return
 	}
 
@@ -319,8 +326,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		log.Printf("cache read error: %v", err)
 	}
 	if recipe != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"ready":true}`))
+		writeStatus(w, true, "")
 		return
 	}
 
@@ -334,33 +340,27 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		s.failedMu.Unlock()
 		if failed {
 			if time.Since(entry.failedAt) < 5*time.Minute {
-				errMsg := strings.ReplaceAll(entry.msg, `"`, `\\"`)
-				w.Header().Set("Content-Type", "application/json")
-				w.Write([]byte(fmt.Sprintf(`{"ready":false,"error":"%s"}`, errMsg)))
+				writeStatus(w, false, entry.msg)
 				return
 			}
 			s.failedMu.Lock()
 			delete(s.failed, targetURL)
 			s.failedMu.Unlock()
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"ready":false,"error":"extraction not started"}`))
+		writeStatus(w, false, "extraction not started")
 		return
 	}
 
 	// Non-blocking read from channel
 	select {
 	case res := <-ch:
-		w.Header().Set("Content-Type", "application/json")
 		if res.err != nil {
-			errMsg := strings.ReplaceAll(res.err.Error(), `"`, `\\"`)
-			w.Write([]byte(fmt.Sprintf(`{"ready":false,"error":"%s"}`, errMsg)))
+			writeStatus(w, false, res.err.Error())
 		} else {
-			w.Write([]byte(`{"ready":true}`))
+			writeStatus(w, true, "")
 		}
 	default:
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"ready":false}`))
+		writeStatus(w, false, "")
 	}
 }
 

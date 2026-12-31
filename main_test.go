@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"html/template"
 	"log"
 	"net/http"
@@ -39,5 +40,28 @@ func TestRender(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "render broken") {
 		t.Errorf("broken page was not logged: %q", logs.String())
+	}
+}
+
+func TestWriteStatusEscapesErrors(t *testing.T) {
+	const msg = `Get "https://example.com/pie": timeout`
+	w := httptest.NewRecorder()
+	writeStatus(w, false, msg)
+
+	var got struct {
+		Ready bool
+		Error string
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("invalid JSON %q: %v", w.Body, err)
+	}
+	if got.Ready || got.Error != msg {
+		t.Errorf("got %+v, want error %q", got, msg)
+	}
+
+	w = httptest.NewRecorder()
+	writeStatus(w, true, "")
+	if got := strings.TrimSpace(w.Body.String()); got != `{"ready":true}` {
+		t.Errorf("ready status = %s", got)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -63,5 +64,43 @@ func TestWriteStatusEscapesErrors(t *testing.T) {
 	writeStatus(w, true, "")
 	if got := strings.TrimSpace(w.Body.String()); got != `{"ready":true}` {
 		t.Errorf("ready status = %s", got)
+	}
+}
+
+func TestRedirectsStayOnPear(t *testing.T) {
+	s := &Server{}
+	redirect := func(h http.HandlerFunc, u *url.URL) string {
+		w := httptest.NewRecorder()
+		h(w, &http.Request{Method: "GET", URL: u})
+		return w.Header().Get("Location")
+	}
+	for target, want := range map[string]string{
+		"https://example.com/pie":       "/example.com/pie",
+		"http://example.com/pie":        "/example.com/pie",
+		"example.com/pie":               "/example.com/pie",
+		"/evil.example/x":               "/evil.example/x",
+		"//evil.example/x":              "/evil.example/x",
+		`\evil.example`:                 "/evil.example",
+		`https:///\/evil.example`:       "/evil.example",
+		"/\t/evil.example":              "/evil.example",
+		" \n//evil.example":             "/evil.example",
+		"https://https://evil.example/": "/evil.example/",
+	} {
+		u := &url.URL{Path: "/", RawQuery: url.Values{"url": {target}}.Encode()}
+		for name, h := range map[string]http.HandlerFunc{"index": s.handleIndex, "recipe": s.handleRecipeQuery} {
+			if got := redirect(h, u); got != want {
+				t.Errorf("%s ?url=%q went to %q, want %q", name, target, got, want)
+			}
+		}
+	}
+	for path, want := range map[string]string{
+		"/example.com/pie":  "/example.com/pie",
+		"//evil.example/":   "/evil.example/",
+		`/\evil.example/`:   "/evil.example/",
+		"/\t/evil.example/": "/evil.example/",
+	} {
+		if got := pagePath(path); got != want {
+			t.Errorf("pagePath(%q) = %q, want %q", path, got, want)
+		}
 	}
 }

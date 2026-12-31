@@ -148,15 +148,23 @@ func (s *Server) render(w http.ResponseWriter, status int, name string, data any
 	buf.WriteTo(w)
 }
 
+// pagePath is where pear shows the page at target. Browsers read "//host", and variants
+// with backslashes or control characters, as another site, so none may lead the path.
+func pagePath(target string) string {
+	for {
+		trimmed := strings.TrimLeftFunc(target, func(r rune) bool { return r <= ' ' || r == '/' || r == '\\' })
+		trimmed = strings.TrimPrefix(strings.TrimPrefix(trimmed, "https://"), "http://")
+		if trimmed == target {
+			return "/" + target
+		}
+		target = trimmed
+	}
+}
+
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	targetURL := r.URL.Query().Get("url")
 	if targetURL != "" {
-		if strings.HasPrefix(targetURL, "https://") {
-			targetURL = targetURL[8:]
-		} else if strings.HasPrefix(targetURL, "http://") {
-			targetURL = targetURL[7:]
-		}
-		http.Redirect(w, r, "/"+targetURL, http.StatusFound)
+		http.Redirect(w, r, pagePath(targetURL), http.StatusFound)
 		return
 	}
 
@@ -192,17 +200,12 @@ func (s *Server) handleRecipeQuery(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	if strings.HasPrefix(targetURL, "https://") {
-		targetURL = targetURL[8:]
-	} else if strings.HasPrefix(targetURL, "http://") {
-		targetURL = targetURL[7:]
-	}
-	http.Redirect(w, r, "/"+targetURL, http.StatusMovedPermanently)
+	http.Redirect(w, r, pagePath(targetURL), http.StatusMovedPermanently)
 }
 
 func (s *Server) handleRecipePath(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.Path
-	if path == "/" || path == "" {
+	path := pagePath(r.URL.Path)
+	if path == "/" {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}

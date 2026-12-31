@@ -4,6 +4,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -51,6 +52,18 @@ var liveSites = []string{
 	"https://based.cooking/banana-bread/",
 	"https://grimgrains.com/site/okonomiyaki.html",
 	"https://publicdomainrecipes.com/lasagna/",
+	"https://en.wikibooks.org/wiki/Cookbook:Pad_Thai",
+	"https://raspo18.neocities.org/chicken/ChickenSatayStirFry.html",
+	"https://bamamillennial.neocities.org/blackbeanpotatosoup.html",
+	"https://whybirds-recipes.neocities.org/spag_bol.html",
+	"https://ee0r.com/macecake.html",
+	"https://www.saveur.com/article/recipes/pho-bac/",
+	"https://ohsheglows.com/butternut-squash-mac-n-cheeze-two-ways/",
+	"https://www.theguardian.com/food/2026/dec/28/chocolate-ice-box-tiramisu-cake-helen-goh-recipe",
+	"https://teleculinaria.pt/receitas/bacalhau-de-natal-2/",
+	"https://www.koket.se/oxfile-med-ugnsrostad-potatis-och-bearnaisesas",
+	"https://delishkitchen.tv/recipes/197487948235538790",
+	"https://www.10000recipe.com/recipe/6873683",
 }
 
 var leftoverHTML = regexp.MustCompile(`</?[a-zA-Z][^>]*>|&(?:[a-z]+|#\d+);`)
@@ -60,6 +73,12 @@ func TestLiveSites(t *testing.T) {
 	if os.Getenv("PEAR_LIVE") == "" {
 		t.Skip("set PEAR_LIVE=1 to fetch real recipe sites")
 	}
+	var fetched atomic.Int32
+	t.Cleanup(func() {
+		if fetched.Load() == 0 {
+			t.Error("every site was blocked or unreachable, so nothing was checked")
+		}
+	})
 	p := NewPipeline()
 	for _, url := range liveSites {
 		t.Run(domainOf(url), func(t *testing.T) {
@@ -71,6 +90,7 @@ func TestLiveSites(t *testing.T) {
 				}
 				t.Fatal(res.Error)
 			}
+			fetched.Add(1)
 			r := res.Recipe
 			t.Logf("%q: %d ingredients, %d steps, %q", r.Name, len(r.Ingredients), len(r.Instructions), r.YieldLabel())
 			if len(r.Ingredients) == 0 || len(r.Instructions) == 0 {

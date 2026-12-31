@@ -10,12 +10,7 @@ import (
 	"golang.org/x/net/html"
 )
 
-func ExtractMicrodata(body string) (*models.Recipe, bool) {
-	doc, err := html.Parse(strings.NewReader(body))
-	if err != nil {
-		return nil, false
-	}
-
+func ExtractMicrodata(doc *html.Node) (*models.Recipe, bool) {
 	recipeNode := findMicrodataRecipe(doc)
 	if recipeNode == nil {
 		return nil, false

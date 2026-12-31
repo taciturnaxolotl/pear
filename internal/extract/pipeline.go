@@ -18,6 +18,8 @@ import (
 	"tangled.org/dunkirk.sh/pear/internal/extract/schema"
 	"tangled.org/dunkirk.sh/pear/internal/extract/wprm"
 	"tangled.org/dunkirk.sh/pear/internal/models"
+
+	"golang.org/x/net/html"
 )
 
 var htmlLangRe = regexp.MustCompile(`(?i)<html[^>]*\blang=["']([a-zA-Z-]+)`)
@@ -68,6 +70,17 @@ type Result struct {
 	Error  error
 }
 
+// extractors run in order of how much their source can be trusted. They share one parsed
+// page, so they must not change it.
+var extractors = []func(*html.Node) (*models.Recipe, bool){
+	marmiton.Extract,
+	wprm.Extract,
+	schema.Extract,
+	schema.ExtractMicrodata,
+	hrecipe.Extract,
+	generic.Extract,
+}
+
 func (p *Pipeline) Extract(targetURL string) *Result {
 	body, err := p.fetch(targetURL)
 	if err != nil {
@@ -82,17 +95,17 @@ func (p *Pipeline) Extract(targetURL string) *Result {
 		}
 	}
 
+	doc, err := html.Parse(strings.NewReader(body))
+	if err != nil {
+		return &Result{Error: fmt.Errorf("reading page: %w", err)}
+	}
 	lang := detectLanguage(body)
 
-	type candidate struct {
-		recipe *models.Recipe
-		method string
-	}
-	var fallbacks []candidate
-
-	tryExtract := func(r *models.Recipe, ok bool, method string) *Result {
+	var fallback *models.Recipe
+	for _, extract := range extractors {
+		r, ok := extract(doc)
 		if !ok || r == nil {
-			return nil
+			continue
 		}
 		r.SourceURL = targetURL
 		r.SourceDomain = domainOf(targetURL)
@@ -101,43 +114,12 @@ func (p *Pipeline) Extract(targetURL string) *Result {
 		if len(r.Instructions) > 0 {
 			return &Result{Recipe: r}
 		}
-		fallbacks = append(fallbacks, candidate{r, method})
-		return nil
-	}
-
-	if r, ok := marmiton.Extract(body); true {
-		if result := tryExtract(r, ok, "marmiton"); result != nil {
-			return result
+		if fallback == nil {
+			fallback = r
 		}
 	}
-	if r, ok := wprm.Extract(body); true {
-		if result := tryExtract(r, ok, "wprm"); result != nil {
-			return result
-		}
-	}
-	if r, ok := schema.Extract(body); true {
-		if result := tryExtract(r, ok, "schema.org"); result != nil {
-			return result
-		}
-	}
-	if r, ok := schema.ExtractMicrodata(body); true {
-		if result := tryExtract(r, ok, "microdata"); result != nil {
-			return result
-		}
-	}
-	if r, ok := hrecipe.Extract(body); true {
-		if result := tryExtract(r, ok, "h-recipe"); result != nil {
-			return result
-		}
-	}
-	if r, ok := generic.Extract(body); true {
-		if result := tryExtract(r, ok, "generic"); result != nil {
-			return result
-		}
-	}
-
-	if len(fallbacks) > 0 {
-		return &Result{Recipe: fallbacks[0].recipe}
+	if fallback != nil {
+		return &Result{Recipe: fallback}
 	}
 
 	return &Result{Error: fmt.Errorf("no recipe found on page - tried JSON-LD, microdata, and h-recipe extraction")}

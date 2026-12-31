@@ -14,12 +14,7 @@ import (
 	"golang.org/x/net/html"
 )
 
-func Extract(body string) (*models.Recipe, bool) {
-	doc, err := html.Parse(strings.NewReader(body))
-	if err != nil {
-		return nil, false
-	}
-
+func Extract(doc *html.Node) (*models.Recipe, bool) {
 	ldNodes := findJSONLDScripts(doc)
 	for _, node := range ldNodes {
 		recipe := parseJSONLD(node)

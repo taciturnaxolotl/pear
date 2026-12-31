@@ -98,7 +98,7 @@ func TestKeepsEveryItemInOrder(t *testing.T) {
 			`<h1>x</h1><h2>Ingredients</h2><ul><li>flour</li><li>egg</li></ul><h2>Method</h2><div>` + card + `</div><h2>Preparation</h2><p>Chill</p><h2>Comments</h2><p>Nice</p>`,
 			`<h1>x</h1><ul><li><div>Serves 4</div><h2>Ingredients</h2><ul><li>flour</li><li>egg</li></ul></li><li><span>20 min</span><h2>Method</h2><div>` + card + `</div></li></ul>`,
 		} {
-			r, ok := Extract(page)
+			r, ok := Extract(parse(t, page))
 			if !ok {
 				t.Fatalf("seed %d: no recipe in %s", seed, page)
 			}

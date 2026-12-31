@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/html"
 )
 
 const testHTML = `
@@ -32,7 +34,7 @@ const testHTML = `
 `
 
 func TestNutritionStripped(t *testing.T) {
-	recipe, ok := Extract(testHTML)
+	recipe, ok := Extract(parse(t, testHTML))
 	if !ok {
 		t.Fatal("Extract returned false")
 	}
@@ -527,7 +529,7 @@ func TestExtractPageShapes(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		r, ok := Extract(c.html)
+		r, ok := Extract(parse(t, c.html))
 		if !ok {
 			t.Errorf("%s: no recipe", c.site)
 			continue
@@ -552,7 +554,7 @@ func TestIgnoresPagesThatAreNotRecipes(t *testing.T) {
 		`<title>Tax form</title><div class="instructions"><p>Fill it in.</p></div>`,
 		`<h1>About salt</h1><h2>Ingredients</h2><ul><li>Salt</li></ul>`,
 	} {
-		if r, ok := Extract(page); ok {
+		if r, ok := Extract(parse(t, page)); ok {
 			t.Errorf("found recipe %q in %s", r.Name, page)
 		}
 	}
@@ -562,8 +564,17 @@ func TestIgnoresPagesThatAreNotRecipes(t *testing.T) {
 func TestDeeplyNestedLists(t *testing.T) {
 	const depth = 100
 	page := `<h1>x</h1><div class="ingredients">` + strings.Repeat("<ul><li>flour", depth) + `</div>`
-	r, ok := Extract(page)
+	r, ok := Extract(parse(t, page))
 	if !ok || len(r.Ingredients) != depth {
 		t.Fatalf("ok=%v, want %d ingredients", ok, depth)
 	}
+}
+
+func parse(t *testing.T, page string) *html.Node {
+	t.Helper()
+	doc, err := html.Parse(strings.NewReader(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
 }

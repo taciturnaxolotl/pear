@@ -10,12 +10,7 @@ import (
 	"golang.org/x/net/html"
 )
 
-func Extract(body string) (*models.Recipe, bool) {
-	doc, err := html.Parse(strings.NewReader(body))
-	if err != nil {
-		return nil, false
-	}
-
+func Extract(doc *html.Node) (*models.Recipe, bool) {
 	container := dom.FindByClass(doc, "recipeV2-container")
 	if container == nil {
 		return nil, false

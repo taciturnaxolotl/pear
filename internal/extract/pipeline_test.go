@@ -1,14 +1,17 @@
 package extract
 
 import (
+	"strings"
 	"testing"
 
 	"tangled.org/dunkirk.sh/pear/internal/extract/generic"
 	"tangled.org/dunkirk.sh/pear/internal/extract/schema"
+
+	"golang.org/x/net/html"
 )
 
 func TestPipelineNutritionStripped(t *testing.T) {
-	const html = `<!DOCTYPE html>
+	const page = `<!DOCTYPE html>
 <html><head>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[{"@type":"Article","headline":"Test"},{"@type":"WebPage","name":"Test"}]}
@@ -37,7 +40,12 @@ func TestPipelineNutritionStripped(t *testing.T) {
 </div>
 </body></html>`
 
-	recipe, ok := schema.Extract(html)
+	doc, err := html.Parse(strings.NewReader(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recipe, ok := schema.Extract(doc)
 	if !ok {
 		t.Fatal("JSON-LD extractor should have found the recipe")
 	}
@@ -46,7 +54,7 @@ func TestPipelineNutritionStripped(t *testing.T) {
 	}
 	t.Logf("JSON-LD: Name=%q Instructions=%d Ingredients=%d", recipe.Name, len(recipe.Instructions), len(recipe.Ingredients))
 
-	recipe2, ok2 := generic.Extract(html)
+	recipe2, ok2 := generic.Extract(doc)
 	if !ok2 {
 		t.Fatal("generic extractor should have found the recipe")
 	}

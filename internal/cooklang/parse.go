@@ -11,6 +11,16 @@ import (
 	cooklang "github.com/aquilax/cooklang-go"
 )
 
+// parse turns the library's panics on malformed input into errors.
+func parse(text string) (recipe *cooklang.Recipe, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("parsing cooklang: %v", r)
+		}
+	}()
+	return cooklang.ParseString(text)
+}
+
 func Highlight(raw string) template.HTML {
 	if strings.TrimSpace(raw) == "" {
 		return template.HTML("")
@@ -49,7 +59,7 @@ func highlightLine(line string) string {
 
 func highlightCookSyntax(line string) string {
 	preprocessed := timerRangeSyntaxRe.ReplaceAllString(line, "$1 $2")
-	recipe, err := cooklang.ParseString(preprocessed)
+	recipe, err := parse(preprocessed)
 	if err != nil || len(recipe.Steps) == 0 {
 		return regexHighlight(line)
 	}
@@ -172,7 +182,7 @@ func ParseAndRender(text string) template.HTML {
 	// since cooklang-go doesn't support range quantities for timers
 	preprocessed := timerRangeSyntaxRe.ReplaceAllString(text, "$1 $2")
 
-	recipe, err := cooklang.ParseString(preprocessed)
+	recipe, err := parse(preprocessed)
 	if err != nil || len(recipe.Steps) == 0 {
 		return regexRender(text)
 	}
@@ -193,7 +203,7 @@ var cooklangIngredientRe = regexp.MustCompile(`@([\w\s/]+)\{[^}]*\}|@([\w/]+)`)
 var cooklangTimerRe = regexp.MustCompile(`~\{(\d+)%(\w+)\}`)
 
 func regexRender(text string) template.HTML {
-	out := text
+	out := escHTML(text)
 
 	// Replace @Name{qty%unit} or @Name{qty} or @Name{} with <span class="ing">
 	out = cooklangIngredientRe.ReplaceAllStringFunc(out, func(match string) string {
@@ -203,7 +213,7 @@ func regexRender(text string) template.HTML {
 			name = parts[2]
 		}
 		name = strings.TrimSpace(name)
-		return fmt.Sprintf(`<span class="ing">%s</span>`, escHTML(name))
+		return fmt.Sprintf(`<span class="ing">%s</span>`, name)
 	})
 
 	// Replace ~{qty%unit} with <span class="tmr">

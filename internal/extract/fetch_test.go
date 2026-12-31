@@ -27,7 +27,7 @@ func serve(t *testing.T, h http.HandlerFunc) string {
 func TestPageSizeLimit(t *testing.T) {
 	var solverCalls atomic.Int32
 	solver := serve(t, func(w http.ResponseWriter, r *http.Request) { solverCalls.Add(1) })
-	p := &Pipeline{client: http.DefaultClient, flareSolverURL: solver}
+	p := &Pipeline{client: http.DefaultClient, flareSolverURL: solver, checkHost: anyHost}
 
 	atLimit := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(pad(smallRecipe, maxPageBytes)))
@@ -68,7 +68,7 @@ func TestPageSizeLimitThroughFlareSolver(t *testing.T) {
 				"solution": map[string]any{"response": pad(smallRecipe, size)},
 			})
 		})
-		p := &Pipeline{client: http.DefaultClient, flareSolverURL: solver}
+		p := &Pipeline{client: http.DefaultClient, flareSolverURL: solver, checkHost: anyHost}
 		if res := p.Extract(blocked); !errors.Is(res.Error, wantErr) {
 			t.Errorf("%d bytes: got %v, want %v", size, res.Error, wantErr)
 		}
@@ -85,8 +85,10 @@ func TestEndlessFlareSolverReplyIsCutOff(t *testing.T) {
 			}
 		}
 	})
-	p := &Pipeline{client: http.DefaultClient, flareSolverURL: solver}
+	p := &Pipeline{client: http.DefaultClient, flareSolverURL: solver, checkHost: anyHost}
 	if res := p.Extract(blocked); !errors.Is(res.Error, errPageTooLarge) {
 		t.Errorf("got %v", res.Error)
 	}
 }
+
+func anyHost(string) error { return nil }

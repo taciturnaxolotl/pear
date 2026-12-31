@@ -45,13 +45,13 @@ func readLimited(r io.Reader, limit int64) ([]byte, error) {
 type Pipeline struct {
 	client         *http.Client
 	flareSolverURL string
+	checkHost      func(url string) error
 }
 
 func NewPipeline() *Pipeline {
 	return &Pipeline{
-		client: &http.Client{
-			Timeout: 15 * time.Second,
-		},
+		client:    publicClient(15 * time.Second),
+		checkHost: checkPublicHost,
 		flareSolverURL: func() string {
 		v := os.Getenv("FLARESOLVERR_URL")
 		if v == "0" || v == "" {
@@ -153,6 +153,9 @@ func (p *Pipeline) fetch(url string) (string, error) {
 }
 
 func (p *Pipeline) fetchViaFlareSolver(targetURL string) (string, error) {
+	if err := p.checkHost(targetURL); err != nil {
+		return "", err
+	}
 	reqBody, _ := json.Marshal(map[string]any{
 		"cmd":        "request.get",
 		"url":        targetURL,
@@ -182,8 +185,8 @@ func (p *Pipeline) fetchViaFlareSolver(targetURL string) (string, error) {
 		Status   string `json:"status"`
 		Message  string `json:"message"`
 		Solution struct {
+			URL      string `json:"url"`
 			Response string `json:"response"`
-			Status   int    `json:"status"`
 		} `json:"solution"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
@@ -194,6 +197,9 @@ func (p *Pipeline) fetchViaFlareSolver(targetURL string) (string, error) {
 		return "", fmt.Errorf("flaresolverr: %s", result.Message)
 	}
 
+	if err := p.checkHost(result.Solution.URL); err != nil {
+		return "", err
+	}
 	if len(result.Solution.Response) > maxPageBytes {
 		return "", errPageTooLarge
 	}

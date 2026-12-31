@@ -53,7 +53,6 @@ func main() {
 		"fmtDuration": models.FormatDuration,
 		"cleanSource": cleanSource,
 		"groupIngredients": groupIngredients,
-		"json":        func(v string) string { b, _ := json.Marshal(v); return string(b) },
 		"trimProto":   func(s string) string { return strings.TrimPrefix(strings.TrimPrefix(s, "https://"), "http://") },
 		"shortHash":   func(s string) string { if len(s) > 7 { return s[:7] }; return s },
 	}).ParseFS(ui.Templates, "templates/*.html")
@@ -441,7 +440,7 @@ func (s *Server) handleCookExport(w http.ResponseWriter, r *http.Request) {
 	filename := strings.ReplaceAll(recipe.Name, " ", "-") + ".cook"
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
 	w.Write([]byte(cook))
 }
 
@@ -561,50 +560,4 @@ type ingredientGroup struct {
 	Name     string
 	Items    []models.Ingredient
 	StartIdx int
-}
-
-func recipeToJSONLD(r *models.Recipe) map[string]interface{} {
-	ld := map[string]interface{}{
-		"@context":           "https://schema.org",
-		"@type":              "Recipe",
-		"name":               r.Name,
-		"description":        r.Description,
-		"recipeIngredient":   ingredientStrings(r.Ingredients),
-		"recipeInstructions": instructionStrings(r.Instructions),
-	}
-	if r.ImageURL != "" {
-		ld["image"] = r.ImageURL
-	}
-	if r.PrepTime != "" {
-		ld["prepTime"] = r.PrepTime
-	}
-	if r.CookTime != "" {
-		ld["cookTime"] = r.CookTime
-	}
-	if r.TotalTime != "" {
-		ld["totalTime"] = r.TotalTime
-	}
-	if r.Yield != "" {
-		ld["recipeYield"] = r.Yield
-	}
-	return ld
-}
-
-func ingredientStrings(ings []models.Ingredient) []string {
-	out := make([]string, len(ings))
-	for i, ing := range ings {
-		out[i] = ing.RawText
-	}
-	return out
-}
-
-func instructionStrings(steps []models.Instruction) []map[string]string {
-	out := make([]map[string]string, len(steps))
-	for i, step := range steps {
-		out[i] = map[string]string{
-			"@type": "HowToStep",
-			"text":  step.Text,
-		}
-	}
-	return out
 }

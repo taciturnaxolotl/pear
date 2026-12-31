@@ -31,6 +31,8 @@ func Extract(body string) (*models.Recipe, bool) {
 		recipe.Description = summary
 	} else if desc := findDescriptionFallback(recipeNode); desc != "" {
 		recipe.Description = desc
+	} else {
+		recipe.Description = dom.Meta(doc, "description", "og:description")
 	}
 	if yield := findTextByClass(recipeNode, "p-yield"); yield != "" {
 		recipe.Yield = yield
@@ -40,6 +42,8 @@ func Extract(body string) (*models.Recipe, bool) {
 	}
 	if photo := findAttrByClass(recipeNode, "u-photo", "src"); photo != "" {
 		recipe.ImageURL = photo
+	} else {
+		recipe.ImageURL = dom.Meta(doc, "og:image")
 	}
 
 	ingredients := findAllTextByClass(recipeNode, "p-ingredient")
@@ -67,9 +71,12 @@ func Extract(body string) (*models.Recipe, bool) {
 func findDescriptionFallback(n *html.Node) string {
 	var f func(*html.Node) string
 	f = func(n *html.Node) string {
+		if dom.HasClass(n, "e-instructions") {
+			return ""
+		}
 		if n.Type == html.ElementNode {
 			if n.Data == "aside" || n.Data == "p" {
-				if !dom.HasClass(n, "p-ingredient") && !dom.HasClass(n, "e-instructions") && !dom.HasClass(n, "p-name") && !dom.HasClass(n, "p-yield") && !dom.HasClass(n, "dt-duration") {
+				if !dom.HasClass(n, "p-ingredient") && !dom.HasClass(n, "p-name") && !dom.HasClass(n, "p-yield") && !dom.HasClass(n, "dt-duration") {
 					text := dom.Text(n)
 					if len(text) > 20 {
 						return text

@@ -150,3 +150,30 @@ func TestTypedDashes(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeDropsTypedNumbersAndBlanks(t *testing.T) {
+	cases := []struct{ in, want []string }{
+		{[]string{"1.Lave a couve.", "2.Leve ao lume.", "Sirva."}, []string{"Lave a couve.", "Leve ao lume.", "Sirva."}}, // teleculinaria.pt
+		{[]string{"1. Mix.", "2. 10 min rest."}, []string{"Mix.", "10 min rest."}},
+		{[]string{"1. Mix.", "Bake."}, []string{"1. Mix.", "Bake."}},
+		{[]string{"Mix.", "2. Bake."}, []string{"Mix.", "2. Bake."}},
+		{[]string{"1.5 cups go in.", "2.5 cups stay out."}, []string{"1.5 cups go in.", "2.5 cups stay out."}},
+	}
+	for _, c := range cases {
+		r := &Recipe{Ingredients: []Ingredient{{RawText: "egg"}, {RawText: " "}}}
+		for _, text := range c.in {
+			r.Instructions = append(r.Instructions, Instruction{Text: text})
+		}
+		r.Normalize()
+		var got []string
+		for _, step := range r.Instructions {
+			got = append(got, step.Text)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+		if len(r.Ingredients) != 1 {
+			t.Errorf("blank ingredient kept: %v", r.Ingredients)
+		}
+	}
+}

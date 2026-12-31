@@ -3,6 +3,7 @@ package models
 import (
 	"html"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -109,6 +110,28 @@ func splitNumberedSteps(s string) []string {
 	return steps
 }
 
+var typedNumber = regexp.MustCompile(`^(\d{1,2})[.)]\s*(\D.*)$`)
+
+// dropTypedNumbers removes "1.", "2." and so on from steps that are numbered by hand,
+// since the page numbers them again.
+func dropTypedNumbers(steps []Instruction) []Instruction {
+	var texts []string
+	for i, step := range steps {
+		m := typedNumber.FindStringSubmatch(step.Text)
+		if m == nil || m[1] != strconv.Itoa(i+1) {
+			break
+		}
+		texts = append(texts, strings.TrimSpace(m[2]))
+	}
+	if len(texts) < 2 {
+		return steps
+	}
+	for i, text := range texts {
+		steps[i].Text = text
+	}
+	return steps
+}
+
 func squashSpace(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
@@ -145,5 +168,6 @@ func (r *Recipe) Normalize() {
 			steps = append(steps, Instruction{Text: squashSpace(text)})
 		}
 	}
-	r.Instructions = steps
+	r.Instructions = dropTypedNumbers(steps)
+	r.Ingredients = slices.DeleteFunc(r.Ingredients, func(ing Ingredient) bool { return ing.RawText == "" })
 }

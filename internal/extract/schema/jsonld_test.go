@@ -27,3 +27,16 @@ func TestYieldPrefersDescriptiveEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestDecimalsTouchingTheirUnit(t *testing.T) {
+	for in, want := range map[string]string{
+		"0.75tsp baking powder": "¾tsp baking powder", // theguardian.com
+		"1.5 cups milk":         "1½ cups milk",
+		"1.5kg chicken":         "1.5kg chicken",
+		"1.5x2.5cm ginger":      "1.5x2.5cm ginger",
+	} {
+		if got := ParseIngredient(in).RawText; got != want {
+			t.Errorf("ParseIngredient(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

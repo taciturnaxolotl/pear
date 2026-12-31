@@ -315,16 +315,17 @@ func parseIngredient(text string) models.Ingredient {
 	return models.Ingredient{RawText: prettifyQuantities(text)}
 }
 
-var decimalRe = regexp.MustCompile(`\b(\d+\.\d+)\b`)
+var decimalRe = regexp.MustCompile(`\b(\d+\.\d+)(tsp|tbsp|cups?)?\b`)
 
 func prettifyQuantities(text string) string {
 	return decimalRe.ReplaceAllStringFunc(text, func(match string) string {
-		f, err := strconv.ParseFloat(match, 64)
+		number := strings.TrimRight(match, "bcpstu") // metric units keep their decimals
+		f, err := strconv.ParseFloat(number, 64)
 		if err != nil {
 			return match
 		}
 		if pretty := decimalToFraction(f); pretty != "" {
-			return pretty
+			return pretty + match[len(number):]
 		}
 		return match
 	})

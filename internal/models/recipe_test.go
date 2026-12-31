@@ -89,3 +89,19 @@ func TestNormalizeSplitsNumberedSteps(t *testing.T) {
 		}
 	}
 }
+
+func TestYieldLabel(t *testing.T) {
+	for in, want := range map[string]string{
+		"6":                   "Serves 6",
+		"4-6":                 "Serves 4-6",
+		"4 to 6":              "Serves 4 to 6",
+		"1 loaf (8 servings)": "1 loaf (8 servings)",
+		"24 cookies":          "24 cookies",
+		"4 personnes":         "4 personnes",
+		"":                    "",
+	} {
+		if got := (&Recipe{Yield: in}).YieldLabel(); got != want {
+			t.Errorf("YieldLabel(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

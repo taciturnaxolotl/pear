@@ -82,6 +82,16 @@ func splitNumberedSteps(s string) []string {
 	return steps
 }
 
+var bareCount = regexp.MustCompile(`(?i)^(?:[\d\s+–-]|to|or|about)+$`)
+
+// YieldLabel says "Serves" only for a bare count; "1 loaf" already names its unit.
+func (r *Recipe) YieldLabel() string {
+	if bareCount.MatchString(r.Yield) {
+		return "Serves " + r.Yield
+	}
+	return r.Yield
+}
+
 func (r *Recipe) Normalize() {
 	r.Name = tidyText(r.Name)
 	r.Description = tidyText(r.Description)

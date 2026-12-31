@@ -127,7 +127,7 @@ func parseJSONLD(content string) *models.Recipe {
 	recipe.PrepTime = strVal(m, "prepTime")
 	recipe.CookTime = strVal(m, "cookTime")
 	recipe.TotalTime = strVal(m, "totalTime")
-	recipe.Yield = cleanYield(strVal(m, "recipeYield"))
+	recipe.Yield = cleanYield(longestVal(m, "recipeYield"))
 
 	if img := extractImage(m); img != "" {
 		recipe.ImageURL = img
@@ -489,6 +489,21 @@ func cleanYield(yield string) string {
 	yield = strings.TrimSuffix(yield, " servings")
 	yield = strings.TrimSuffix(yield, " serving")
 	return yield
+}
+
+// longestVal picks the most descriptive entry of a list like ["1", "1 loaf (8 servings)"].
+func longestVal(m map[string]interface{}, key string) string {
+	items, ok := m[key].([]interface{})
+	if !ok {
+		return strVal(m, key)
+	}
+	longest := ""
+	for _, item := range items {
+		if s := fmt.Sprintf("%v", item); len(s) > len(longest) {
+			longest = s
+		}
+	}
+	return longest
 }
 
 func strVal(m map[string]interface{}, key string) string {

@@ -12,8 +12,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"regexp"
-	"strconv"
 	"os"
 	"strings"
 	"time"
@@ -52,7 +50,7 @@ func main() {
 	defer c.Close()
 
 	tmpl, err := template.New("").Funcs(template.FuncMap{
-		"fmtDuration": fmtDuration,
+		"fmtDuration": models.FormatDuration,
 		"cleanSource": cleanSource,
 		"renderStep":  renderStep,
 		"cookHighlight": cookHighlight,
@@ -514,32 +512,6 @@ func (s *Server) renderError(w http.ResponseWriter, errMsg, sourceURL string) {
 		"GitHash":   s.gitHash,
 	}
 	s.render(w, http.StatusBadGateway, "error_page", data)
-}
-
-var isoDuration = regexp.MustCompile(`^P(?:0+Y)?(?:0+M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?)?$`)
-
-// fmtDuration returns "" for a zero duration, which sites use to mean "not given".
-func fmtDuration(iso string) string {
-	m := isoDuration.FindStringSubmatch(iso)
-	if m == nil {
-		return iso
-	}
-	secs := 0
-	for i, unit := range []int{86400, 3600, 60, 1} {
-		n, _ := strconv.Atoi(m[i+1])
-		secs += n * unit
-	}
-	var parts []string
-	for _, u := range []struct {
-		secs int
-		name string
-	}{{86400, "d"}, {3600, "h"}, {60, "m"}, {1, "s"}} {
-		if n := secs / u.secs; n > 0 {
-			parts = append(parts, strconv.Itoa(n)+u.name)
-		}
-		secs %= u.secs
-	}
-	return strings.Join(parts, " ")
 }
 
 func cleanSource(rawURL string) map[string]string {

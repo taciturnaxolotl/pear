@@ -65,22 +65,3 @@ func TestWriteStatusEscapesErrors(t *testing.T) {
 		t.Errorf("ready status = %s", got)
 	}
 }
-
-func TestFmtDuration(t *testing.T) {
-	for in, want := range map[string]string{
-		"P0Y0M0DT1H15M0.000S": "1h 15m", // foodnetwork.com
-		"PT1500S":             "25m",    // thekitchn.com
-		"P0DT1H15M0S":         "1h 15m", // smittenkitchen.com
-		"PT0S":                "",       // delish.com
-		"PT0H45M":             "45m",    // leukerecepten.nl
-		"PT210M":              "3h 30m", // onceuponachef.com
-		"P1DT2H":              "1d 2h",
-		"PT45S":               "45s",
-		"20 min":              "20 min",
-		"":                    "",
-	} {
-		if got := fmtDuration(in); got != want {
-			t.Errorf("fmtDuration(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

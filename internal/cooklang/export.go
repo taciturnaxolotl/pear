@@ -17,11 +17,11 @@ func Export(recipe *models.Recipe) string {
 	if recipe.Yield != "" {
 		sb.WriteString(fmt.Sprintf("servings: %s\n", recipe.Yield))
 	}
-	if recipe.PrepTime != "" {
-		sb.WriteString(fmt.Sprintf("prepTime: %s\n", formatDuration(recipe.PrepTime)))
+	if d := models.FormatDuration(recipe.PrepTime); d != "" {
+		sb.WriteString(fmt.Sprintf("prepTime: %s\n", d))
 	}
-	if recipe.CookTime != "" {
-		sb.WriteString(fmt.Sprintf("cookTime: %s\n", formatDuration(recipe.CookTime)))
+	if d := models.FormatDuration(recipe.CookTime); d != "" {
+		sb.WriteString(fmt.Sprintf("cookTime: %s\n", d))
 	}
 	sb.WriteString("---\n\n")
 
@@ -328,15 +328,4 @@ func extractIngredientName(raw string) string {
 		return name
 	}
 	return raw
-}
-
-func formatDuration(iso string) string {
-	if strings.HasPrefix(iso, "PT") {
-		d := strings.TrimPrefix(iso, "PT")
-		d = strings.Replace(d, "H", " hours", 1)
-		d = strings.Replace(d, "M", " minutes", 1)
-		d = strings.Replace(d, "S", " seconds", 1)
-		return strings.TrimSpace(d)
-	}
-	return iso
 }

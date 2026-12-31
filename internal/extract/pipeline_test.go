@@ -88,7 +88,7 @@ func TestExtractorOrderAndFallback(t *testing.T) {
 		plain + hrecipe + jsonldBare: "hrecipe",
 	} {
 		url := serve(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(page)) })
-		res := (&Pipeline{client: http.DefaultClient}).Extract(url)
+		res := (&Pipeline{client: http.DefaultClient}).Extract(t.Context(), url)
 		if res.Error != nil || res.Recipe.Name != want {
 			t.Errorf("got %+v, want %q from %s", res, want, page)
 		}
@@ -97,7 +97,7 @@ func TestExtractorOrderAndFallback(t *testing.T) {
 	tooDeep := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(strings.Repeat("<div>", 1000)))
 	})
-	if res := (&Pipeline{client: http.DefaultClient}).Extract(tooDeep); res.Error == nil || !strings.Contains(res.Error.Error(), "reading page") {
+	if res := (&Pipeline{client: http.DefaultClient}).Extract(t.Context(), tooDeep); res.Error == nil || !strings.Contains(res.Error.Error(), "reading page") {
 		t.Errorf("unreadable page: got %+v", res)
 	}
 }

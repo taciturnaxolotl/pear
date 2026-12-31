@@ -9,7 +9,6 @@ import (
 	"html/template"
 	"io/fs"
 	"mime"
-	"sync"
 	"log"
 	"net/http"
 	"net/url"
@@ -56,14 +55,13 @@ func main() {
 	}
 
 	srv := &Server{
-		pipeline:  extract.NewPipeline(),
+		pipeline:  extract.NewPipeline().Extract,
 		cache:     c,
 		templates: tmpl,
 		baseURL:   *baseURL,
 		gitHash:   gitHash,
-		pending:   make(map[string]chan extractResult),
-		failed:    make(map[string]failedEntry),
 	}
+	srv.jobs = newJobs(srv.extract)
 
 	// Go's builtin table has no .m4a entry, so slim images would serve the timer
 	// sounds as application/octet-stream and browsers refuse to play them.
@@ -114,25 +112,12 @@ func (s *Server) routes() http.Handler {
 }
 
 type Server struct {
-	pipeline   *extract.Pipeline
-	cache      *cache.Cache
-	templates  *template.Template
-	baseURL    string
-	gitHash    string
-	pendingMu  sync.Mutex
-	pending    map[string]chan extractResult
-	failedMu   sync.Mutex
-	failed    map[string]failedEntry
-}
-
-type failedEntry struct {
-	msg       string
-	failedAt  time.Time
-}
-
-type extractResult struct {
-	recipe *models.Recipe
-	err    error
+	pipeline  func(ctx context.Context, url string) *extract.Result
+	jobs      *jobs
+	cache     *cache.Cache
+	templates *template.Template
+	baseURL   string
+	gitHash   string
 }
 
 type indexRecentRecipe struct {
@@ -255,80 +240,59 @@ func (s *Server) handleRecipePath(w http.ResponseWriter, r *http.Request) {
 	// Handle ?refresh query param — clear cache and re-extract
 	if r.URL.Query().Has("refresh") {
 		s.cache.Invalidate(targetURL)
-		s.failedMu.Lock()
-		delete(s.failed, targetURL)
-		s.failedMu.Unlock()
+		s.jobs.forget(targetURL)
 		// Redirect to same path without query params to avoid loop
 		redirectToPage(w, r, path, http.StatusSeeOther)
 		return
 	}
 
-	recipe, err := s.cache.Get(targetURL)
-	if err != nil {
-		log.Printf("cache read error: %v", err)
-	}
-	if recipe != nil {
+	if recipe := s.cached(targetURL); recipe != nil {
 		s.renderRecipe(w, recipe, targetURL)
 		return
 	}
 
-	// Check if extraction already failed (5min TTL)
-	s.failedMu.Lock()
-	entry, alreadyFailed := s.failed[targetURL]
-	s.failedMu.Unlock()
-	if alreadyFailed && time.Since(entry.failedAt) < 5*time.Minute {
-		s.renderError(w, entry.msg, targetURL)
-		return
+	j := s.jobs.start(targetURL)
+	switch {
+	case !j.finished():
+		s.render(w, http.StatusOK, "loading_page", map[string]interface{}{
+			"TargetURL": targetURL,
+			"GitHash":   s.gitHash,
+			"BaseURL":   s.baseURL,
+		})
+	case j.err != nil:
+		s.renderError(w, j.err.Error(), targetURL)
+	default:
+		s.renderRecipe(w, j.recipe, targetURL)
 	}
-	if alreadyFailed {
-		s.failedMu.Lock()
-		delete(s.failed, targetURL)
-		s.failedMu.Unlock()
-	}
-
-	// Not cached — start extraction if not already in flight
-	s.startExtraction(targetURL)
-
-	// Render loading interstitial
-	data := map[string]interface{}{
-		"TargetURL": targetURL,
-		"GitHash":   s.gitHash,
-		"BaseURL":   s.baseURL,
-	}
-	s.render(w, http.StatusOK, "loading_page", data)
 }
 
-func (s *Server) startExtraction(targetURL string) {
-	s.pendingMu.Lock()
-	defer s.pendingMu.Unlock()
-
-	if _, ok := s.pending[targetURL]; ok {
-		return
+// extract saves what it finds. A failed save only means fetching again later.
+func (s *Server) extract(ctx context.Context, targetURL string) (*models.Recipe, error) {
+	result := s.pipeline(ctx, targetURL)
+	if result.Error != nil {
+		return nil, result.Error
 	}
+	if err := s.cache.Set(targetURL, result.Recipe); err != nil {
+		log.Printf("cache write error: %v", err)
+	}
+	return result.Recipe, nil
+}
 
-	ch := make(chan extractResult, 1)
-	s.pending[targetURL] = ch
+// cached returns the saved recipe, or nil.
+func (s *Server) cached(targetURL string) *models.Recipe {
+	recipe, err := s.cache.Get(targetURL)
+	if err != nil {
+		log.Printf("cache read error: %v", err)
+	}
+	return recipe
+}
 
-	go func() {
-		result := s.pipeline.Extract(targetURL)
-		if result.Error != nil {
-			s.failedMu.Lock()
-			s.failed[targetURL] = failedEntry{msg: result.Error.Error(), failedAt: time.Now()}
-			s.failedMu.Unlock()
-
-			ch <- extractResult{err: result.Error}
-		} else {
-			if err := s.cache.Set(targetURL, result.Recipe); err != nil {
-				log.Printf("cache write error: %v", err)
-			}
-			ch <- extractResult{recipe: result.Recipe}
-		}
-		close(ch)
-
-		s.pendingMu.Lock()
-		delete(s.pending, targetURL)
-		s.pendingMu.Unlock()
-	}()
+// recipeFor returns the saved recipe, or waits for it to be extracted.
+func (s *Server) recipeFor(ctx context.Context, targetURL string) (*models.Recipe, error) {
+	if recipe := s.cached(targetURL); recipe != nil {
+		return recipe, nil
+	}
+	return s.jobs.start(targetURL).wait(ctx)
 }
 
 func (s *Server) handleUserscript(w http.ResponseWriter, r *http.Request) {
@@ -354,56 +318,34 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	recipe, err := s.cache.Get(targetURL)
-	if err != nil {
-		log.Printf("cache read error: %v", err)
-	}
-	if recipe != nil {
+	if s.cached(targetURL) != nil {
 		writeStatus(w, true, "")
 		return
 	}
 
-	s.pendingMu.Lock()
-	ch, pending := s.pending[targetURL]
-	s.pendingMu.Unlock()
-	if !pending {
-		// Check if it already failed (5min TTL)
-		s.failedMu.Lock()
-		entry, failed := s.failed[targetURL]
-		s.failedMu.Unlock()
-		if failed {
-			if time.Since(entry.failedAt) < 5*time.Minute {
-				writeStatus(w, false, entry.msg)
-				return
-			}
-			s.failedMu.Lock()
-			delete(s.failed, targetURL)
-			s.failedMu.Unlock()
-		}
+	j := s.jobs.get(targetURL)
+	switch {
+	case j == nil:
 		writeStatus(w, false, "extraction not started")
-		return
-	}
-
-	// Non-blocking read from channel
-	select {
-	case res := <-ch:
-		if res.err != nil {
-			writeStatus(w, false, res.err.Error())
-		} else {
-			writeStatus(w, true, "")
-		}
-	default:
+	case !j.finished():
 		writeStatus(w, false, "")
+	case j.err != nil:
+		writeStatus(w, false, j.err.Error())
+	default:
+		writeStatus(w, true, "")
 	}
 }
 
+func cookFilename(recipe *models.Recipe) string {
+	return strings.ReplaceAll(recipe.Name, " ", "-") + ".cook"
+}
+
 func (s *Server) renderRecipe(w http.ResponseWriter, recipe *models.Recipe, targetURL string) {
-	filename := strings.ReplaceAll(recipe.Name, " ", "-") + ".cook"
 	data := map[string]interface{}{
 		"Recipe":     recipe,
 		"Steps":      renderSteps(recipe),
 		"TargetURL": targetURL,
-		"Filename":  filename,
+		"Filename":   cookFilename(recipe),
 		"GitHash":    s.gitHash,
 		"BaseURL":    s.baseURL,
 		"IsFlagged":  s.cache.IsFlagged(targetURL),
@@ -411,37 +353,34 @@ func (s *Server) renderRecipe(w http.ResponseWriter, recipe *models.Recipe, targ
 	s.render(w, http.StatusOK, "recipe_page", data)
 }
 
+// cookTarget returns the page asked for, or "" if there is none.
+func cookTarget(r *http.Request) string {
+	target := r.URL.Query().Get("url")
+	if target == "" || strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
+		return target
+	}
+	return "https://" + target
+}
+
 func (s *Server) handleCookView(w http.ResponseWriter, r *http.Request) {
-	targetURL := r.URL.Query().Get("url")
+	targetURL := cookTarget(r)
 	if targetURL == "" {
 		http.Error(w, "missing url parameter", http.StatusBadRequest)
 		return
 	}
-	if !strings.HasPrefix(targetURL, "http://") && !strings.HasPrefix(targetURL, "https://") {
-		targetURL = "https://" + targetURL
-	}
 
-	recipe, err := s.cache.Get(targetURL)
+	recipe, err := s.recipeFor(r.Context(), targetURL)
 	if err != nil {
-		log.Printf("cache read error: %v", err)
+		s.renderError(w, err.Error(), targetURL)
+		return
 	}
-	if recipe == nil {
-		result := s.pipeline.Extract(targetURL)
-		if result.Error != nil {
-			s.renderError(w, result.Error.Error(), targetURL)
-			return
-		}
-		recipe = result.Recipe
-	}
-
-	filename := strings.ReplaceAll(recipe.Name, " ", "-") + ".cook"
 
 	data := map[string]interface{}{
 		"Recipe":     recipe,
 		"TargetURL":  targetURL,
 		"CookFile":   cooklang.Export(recipe),
 		"CookHTML":   cooklang.HighlightExport(recipe),
-		"Filename":  filename,
+		"Filename":   cookFilename(recipe),
 		"GitHash":    s.gitHash,
 		"BaseURL":   s.baseURL,
 	}
@@ -449,33 +388,22 @@ func (s *Server) handleCookView(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCookExport(w http.ResponseWriter, r *http.Request) {
-	targetURL := r.URL.Query().Get("url")
+	targetURL := cookTarget(r)
 	if targetURL == "" {
 		http.Error(w, "missing url parameter", http.StatusBadRequest)
 		return
 	}
-	if !strings.HasPrefix(targetURL, "http://") && !strings.HasPrefix(targetURL, "https://") {
-		targetURL = "https://" + targetURL
-	}
 
-	recipe, err := s.cache.Get(targetURL)
+	recipe, err := s.recipeFor(r.Context(), targetURL)
 	if err != nil {
-		log.Printf("cache read error: %v", err)
-	}
-	if recipe == nil {
-		result := s.pipeline.Extract(targetURL)
-		if result.Error != nil {
-			http.Error(w, result.Error.Error(), http.StatusBadGateway)
-			return
-		}
-		recipe = result.Recipe
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
 	}
 
 	cook := cooklang.Export(recipe)
-	filename := strings.ReplaceAll(recipe.Name, " ", "-") + ".cook"
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": cookFilename(recipe)}))
 	w.Write([]byte(cook))
 }
 
@@ -489,10 +417,7 @@ func (s *Server) handleFlag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	recipe, err := s.cache.Get(targetURL)
-	if err != nil {
-		log.Printf("cache read error: %v", err)
-	}
+	recipe := s.cached(targetURL)
 	if recipe == nil {
 		http.Error(w, "recipe not found", http.StatusNotFound)
 		return

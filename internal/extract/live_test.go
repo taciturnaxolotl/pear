@@ -83,7 +83,7 @@ func TestLiveSites(t *testing.T) {
 	for _, url := range liveSites {
 		t.Run(domainOf(url), func(t *testing.T) {
 			t.Parallel()
-			res := p.Extract(url)
+			res := p.Extract(t.Context(), url)
 			if res.Error != nil {
 				if strings.HasPrefix(res.Error.Error(), "fetching page") {
 					t.Skip(res.Error)

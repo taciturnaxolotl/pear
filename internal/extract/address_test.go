@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -38,11 +39,11 @@ func TestRefusesPrivateAddresses(t *testing.T) {
 	p := NewPipeline()
 	p.flareSolverURL = solver
 	for _, url := range []string{private, "http://localhost" + port, "http://[::ffff:127.0.0.1]" + port, "http://2130706433" + port, "http://0" + port} {
-		if res := p.Extract(url); res.Error == nil {
+		if res := p.Extract(t.Context(), url); res.Error == nil {
 			t.Errorf("%s was read: %+v", url, res.Recipe)
 		}
 	}
-	if res := p.Extract(private); !errors.Is(res.Error, errPrivateAddress) {
+	if res := p.Extract(t.Context(), private); !errors.Is(res.Error, errPrivateAddress) {
 		t.Errorf("got %v", res.Error)
 	}
 	if hits.Load() != 0 || solverHits.Load() != 0 {
@@ -62,7 +63,7 @@ func TestRefusesRedirectToPrivateAddress(t *testing.T) {
 	})
 	solver := serve(t, func(w http.ResponseWriter, r *http.Request) { t.Error("asked flaresolverr to follow it instead") })
 	p := &Pipeline{client: client, flareSolverURL: solver, checkHost: anyHost}
-	if res := p.Extract("http://public.example/"); !errors.Is(res.Error, errPrivateAddress) {
+	if res := p.Extract(t.Context(), "http://public.example/"); !errors.Is(res.Error, errPrivateAddress) {
 		t.Errorf("got %+v", res)
 	}
 }
@@ -75,11 +76,11 @@ func TestConnectsWithoutAProxy(t *testing.T) {
 
 func TestCheckPublicHost(t *testing.T) {
 	for _, url := range []string{"", "about:blank", "file:///etc/passwd", "ftp://1.1.1.1/", "http://127.0.0.1/", "http://[::1]/", "http://"} {
-		if checkPublicHost(url) == nil {
+		if checkPublicHost(t.Context(), url) == nil {
 			t.Errorf("%q was allowed", url)
 		}
 	}
-	if err := checkPublicHost("http://1.1.1.1/"); err != nil {
+	if err := checkPublicHost(t.Context(), "http://1.1.1.1/"); err != nil {
 		t.Errorf("public address: %v", err)
 	}
 }
@@ -93,13 +94,13 @@ func TestRefusesPrivatePageFromFlareSolver(t *testing.T) {
 			"solution": map[string]any{"url": "http://127.0.0.1/admin", "response": smallRecipe},
 		})
 	})
-	p := &Pipeline{client: http.DefaultClient, flareSolverURL: solver, checkHost: func(url string) error {
+	p := &Pipeline{client: http.DefaultClient, flareSolverURL: solver, checkHost: func(_ context.Context, url string) error {
 		if url == blocked {
 			return nil
 		}
-		return checkPublicHost(url)
+		return checkPublicHost(t.Context(), url)
 	}}
-	if res := p.Extract(blocked); !errors.Is(res.Error, errPrivateAddress) {
+	if res := p.Extract(t.Context(), blocked); !errors.Is(res.Error, errPrivateAddress) {
 		t.Errorf("got %+v", res)
 	}
 }

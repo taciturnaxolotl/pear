@@ -2,6 +2,7 @@ package extract
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,7 +46,7 @@ func readLimited(r io.Reader, limit int64) ([]byte, error) {
 type Pipeline struct {
 	client         *http.Client
 	flareSolverURL string
-	checkHost      func(url string) error
+	checkHost      func(ctx context.Context, url string) error
 }
 
 func NewPipeline() *Pipeline {
@@ -81,11 +82,12 @@ var extractors = []func(*html.Node) (*models.Recipe, bool){
 	generic.Extract,
 }
 
-func (p *Pipeline) Extract(targetURL string) *Result {
-	body, err := p.fetch(targetURL)
+// Extract leaves the overall time limit to ctx.
+func (p *Pipeline) Extract(ctx context.Context, targetURL string) *Result {
+	body, err := p.fetch(ctx, targetURL)
 	if err != nil {
 		if p.flareSolverURL != "" && !errors.Is(err, errPageTooLarge) && !errors.Is(err, errPrivateAddress) {
-			flareBody, flareErr := p.fetchViaFlareSolver(targetURL)
+			flareBody, flareErr := p.fetchViaFlareSolver(ctx, targetURL)
 			if flareErr != nil {
 				return &Result{Error: fmt.Errorf("fetching page: %w (flaresolverr: %w)", err, flareErr)}
 			}
@@ -125,8 +127,8 @@ func (p *Pipeline) Extract(targetURL string) *Result {
 	return &Result{Error: fmt.Errorf("no recipe found on page - tried JSON-LD, microdata, and h-recipe extraction")}
 }
 
-func (p *Pipeline) fetch(url string) (string, error) {
-	req, err := http.NewRequest("GET", url, nil)
+func (p *Pipeline) fetch(ctx context.Context, url string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return "", err
 	}
@@ -152,8 +154,8 @@ func (p *Pipeline) fetch(url string) (string, error) {
 	return string(body), nil
 }
 
-func (p *Pipeline) fetchViaFlareSolver(targetURL string) (string, error) {
-	if err := p.checkHost(targetURL); err != nil {
+func (p *Pipeline) fetchViaFlareSolver(ctx context.Context, targetURL string) (string, error) {
+	if err := p.checkHost(ctx, targetURL); err != nil {
 		return "", err
 	}
 	reqBody, _ := json.Marshal(map[string]any{
@@ -162,14 +164,13 @@ func (p *Pipeline) fetchViaFlareSolver(targetURL string) (string, error) {
 		"maxTimeout": 60000,
 	})
 
-	req, err := http.NewRequest("POST", p.flareSolverURL, bytes.NewReader(reqBody))
+	req, err := http.NewRequestWithContext(ctx, "POST", p.flareSolverURL, bytes.NewReader(reqBody))
 	if err != nil {
 		return "", fmt.Errorf("creating flaresolverr request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: 90 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("flaresolverr request: %w", err)
 	}
@@ -197,7 +198,7 @@ func (p *Pipeline) fetchViaFlareSolver(targetURL string) (string, error) {
 		return "", fmt.Errorf("flaresolverr: %s", result.Message)
 	}
 
-	if err := p.checkHost(result.Solution.URL); err != nil {
+	if err := p.checkHost(ctx, result.Solution.URL); err != nil {
 		return "", err
 	}
 	if len(result.Solution.Response) > maxPageBytes {

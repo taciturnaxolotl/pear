@@ -2,6 +2,7 @@ package extract
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const smallRecipe = `<h1>Pie</h1><h2>Ingredients</h2><ul><li>flour</li><li>egg</li></ul><h2>Method</h2><p>Bake.</p>`
@@ -32,14 +34,14 @@ func TestPageSizeLimit(t *testing.T) {
 	atLimit := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(pad(smallRecipe, maxPageBytes)))
 	})
-	if res := p.Extract(atLimit); res.Error != nil {
+	if res := p.Extract(t.Context(), atLimit); res.Error != nil {
 		t.Errorf("page at the limit: %v", res.Error)
 	}
 
 	over := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(pad(smallRecipe, maxPageBytes+1)))
 	})
-	if res := p.Extract(over); !errors.Is(res.Error, errPageTooLarge) {
+	if res := p.Extract(t.Context(), over); !errors.Is(res.Error, errPageTooLarge) {
 		t.Errorf("page over the limit: got %v", res.Error)
 	}
 
@@ -50,7 +52,7 @@ func TestPageSizeLimit(t *testing.T) {
 		gz.Write([]byte(pad(smallRecipe, 4*maxPageBytes)))
 		gz.Close()
 	})
-	if res := p.Extract(zipped); !errors.Is(res.Error, errPageTooLarge) {
+	if res := p.Extract(t.Context(), zipped); !errors.Is(res.Error, errPageTooLarge) {
 		t.Errorf("compressed page over the limit: got %v", res.Error)
 	}
 
@@ -69,7 +71,7 @@ func TestPageSizeLimitThroughFlareSolver(t *testing.T) {
 			})
 		})
 		p := &Pipeline{client: http.DefaultClient, flareSolverURL: solver, checkHost: anyHost}
-		if res := p.Extract(blocked); !errors.Is(res.Error, wantErr) {
+		if res := p.Extract(t.Context(), blocked); !errors.Is(res.Error, wantErr) {
 			t.Errorf("%d bytes: got %v, want %v", size, res.Error, wantErr)
 		}
 	}
@@ -86,9 +88,32 @@ func TestEndlessFlareSolverReplyIsCutOff(t *testing.T) {
 		}
 	})
 	p := &Pipeline{client: http.DefaultClient, flareSolverURL: solver, checkHost: anyHost}
-	if res := p.Extract(blocked); !errors.Is(res.Error, errPageTooLarge) {
+	if res := p.Extract(t.Context(), blocked); !errors.Is(res.Error, errPageTooLarge) {
 		t.Errorf("got %v", res.Error)
 	}
 }
 
-func anyHost(string) error { return nil }
+func TestDeadlineCoversFlareSolver(t *testing.T) {
+	blocked := serve(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	asked := make(chan struct{})
+	release := make(chan struct{})
+	solver := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		close(asked)
+		<-release
+	})
+	t.Cleanup(func() { close(release) })
+	p := &Pipeline{client: http.DefaultClient, flareSolverURL: solver, checkHost: anyHost}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if res := p.Extract(ctx, blocked); !errors.Is(res.Error, context.DeadlineExceeded) {
+		t.Errorf("got %v, want the deadline", res.Error)
+	}
+	select {
+	case <-asked:
+	default:
+		t.Error("the deadline passed before flaresolverr was asked")
+	}
+}
+
+func anyHost(context.Context, string) error { return nil }

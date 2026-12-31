@@ -65,7 +65,7 @@ func publicClient(timeout time.Duration) *http.Client {
 
 // checkPublicHost is for pages that something else will fetch. Every address has to be
 // public, and a name that only resolves on the private network fails too.
-func checkPublicHost(rawURL string) error {
+func checkPublicHost(ctx context.Context, rawURL string) error {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return err
@@ -73,7 +73,7 @@ func checkPublicHost(rawURL string) error {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return fmt.Errorf("unsupported address %q", u.Scheme)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname())
 	if err != nil {

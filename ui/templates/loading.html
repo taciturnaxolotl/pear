@@ -32,7 +32,8 @@
 const targetURL = "{{.TargetURL | urlquery}}";
 const statusText = document.getElementById('status-text');
 const loadingTitle = document.getElementById('loading-title');
-let elapsed = 0;
+const MAX_FAILED_POLLS = 10;
+let failedPolls = 0;
 
 const phrases = [
   "Preheating the oven",
@@ -60,22 +61,27 @@ const phraseInterval = setInterval(() => {
   loadingTitle.textContent = phrases[phraseIdx] + '…';
 }, 2000);
 
+function giveUp() {
+  clearInterval(phraseInterval);
+  document.querySelector('.loading-spinner').remove();
+  document.title = 'pear - no answer';
+  loadingTitle.textContent = 'The kitchen stopped answering';
+  statusText.textContent = 'Reload the page to try again.';
+}
+
+// The server limits how long an extraction runs, so only failed polls are counted here.
 function poll() {
-  fetch('/status?url=' + targetURL)
+  fetch('/status?url=' + targetURL, { signal: AbortSignal.timeout(10000) })
     .then(r => r.json())
     .then(data => {
-      if (data.ready) {
-        window.location.reload();
-      } else if (data.error) {
-        clearInterval(phraseInterval);
-        window.location.reload();
-      } else {
-        elapsed += 1;
-        setTimeout(poll, 1500);
-      }
+      failedPolls = 0;
+      if (data.ready || data.error) window.location.reload();
+      else setTimeout(poll, 1500);
     })
     .catch(() => {
-      setTimeout(poll, 3000);
+      failedPolls++;
+      if (failedPolls < MAX_FAILED_POLLS) setTimeout(poll, 3000);
+      else giveUp();
     });
 }
 

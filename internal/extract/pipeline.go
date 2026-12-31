@@ -84,7 +84,7 @@ var extractors = []func(*html.Node) (*models.Recipe, bool){
 func (p *Pipeline) Extract(targetURL string) *Result {
 	body, err := p.fetch(targetURL)
 	if err != nil {
-		if p.flareSolverURL != "" && !errors.Is(err, errPageTooLarge) {
+		if p.flareSolverURL != "" && !errors.Is(err, errPageTooLarge) && !errors.Is(err, errPrivateAddress) {
 			flareBody, flareErr := p.fetchViaFlareSolver(targetURL)
 			if flareErr != nil {
 				return &Result{Error: fmt.Errorf("fetching page: %w (flaresolverr: %w)", err, flareErr)}

@@ -17,6 +17,7 @@ func TestIsPublic(t *testing.T) {
 		"127.0.0.1": false, "10.1.2.3": false, "172.16.0.1": false, "192.168.1.1": false,
 		"100.105.247.54": false, "169.254.169.254": false, "0.0.0.0": false, "224.0.0.1": false, "255.255.255.255": false,
 		"::1": false, "::": false, "fe80::1": false, "fd7a:115c:a1e0::1": false, "::ffff:127.0.0.1": false,
+		"198.18.0.1": false, "2001::1": false, "2001:4860:4860::8888": true,
 		"64:ff9b::7f00:1": false, "2002:7f00:1::": false, "::7f00:1": false,
 	} {
 		if got := isPublic(netip.MustParseAddr(addr)); got != want {
@@ -59,8 +60,27 @@ func TestRefusesRedirectToPrivateAddress(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {private}}, Body: http.NoBody, Request: r}, nil
 	})
-	if _, err := (&Pipeline{client: client}).fetch("http://public.example/"); !errors.Is(err, errPrivateAddress) {
-		t.Errorf("got %v", err)
+	solver := serve(t, func(w http.ResponseWriter, r *http.Request) { t.Error("asked flaresolverr to follow it instead") })
+	p := &Pipeline{client: client, flareSolverURL: solver, checkHost: anyHost}
+	if res := p.Extract("http://public.example/"); !errors.Is(res.Error, errPrivateAddress) {
+		t.Errorf("got %+v", res)
+	}
+}
+
+func TestConnectsWithoutAProxy(t *testing.T) {
+	if publicClient(time.Second).Transport.(*http.Transport).Proxy != nil {
+		t.Error("a proxy would connect for pear, so private addresses would not be refused")
+	}
+}
+
+func TestCheckPublicHost(t *testing.T) {
+	for _, url := range []string{"", "about:blank", "file:///etc/passwd", "ftp://1.1.1.1/", "http://127.0.0.1/", "http://[::1]/", "http://"} {
+		if checkPublicHost(url) == nil {
+			t.Errorf("%q was allowed", url)
+		}
+	}
+	if err := checkPublicHost("http://1.1.1.1/"); err != nil {
+		t.Errorf("public address: %v", err)
 	}
 }
 

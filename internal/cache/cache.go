@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"time"
@@ -43,6 +44,12 @@ func migrate(db *sql.DB) error {
 		)
 	`)
 	return err
+}
+
+// Check reports whether recipes can be read. A ping would pass without the table.
+func (c *Cache) Check(ctx context.Context) error {
+	var any bool
+	return c.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM recipes)").Scan(&any)
 }
 
 func (c *Cache) Get(url string) (*models.Recipe, error) {

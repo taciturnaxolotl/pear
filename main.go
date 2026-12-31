@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -49,13 +50,7 @@ func main() {
 	}
 	defer c.Close()
 
-	tmpl, err := template.New("").Funcs(template.FuncMap{
-		"fmtDuration": models.FormatDuration,
-		"cleanSource": cleanSource,
-		"groupIngredients": groupIngredients,
-		"trimProto":   func(s string) string { return strings.TrimPrefix(strings.TrimPrefix(s, "https://"), "http://") },
-		"shortHash":   func(s string) string { if len(s) > 7 { return s[:7] }; return s },
-	}).ParseFS(ui.Templates, "templates/*.html")
+	tmpl, err := parseTemplates()
 	if err != nil {
 		log.Fatalf("parsing templates: %v", err)
 	}
@@ -70,38 +65,52 @@ func main() {
 		failed:    make(map[string]failedEntry),
 	}
 
-	r := chi.NewRouter()
-	r.Use(middleware.Logger)
-	r.Use(middleware.Recoverer)
-	r.Use(middleware.CleanPath)
-
-	staticContent, err := fs.Sub(ui.Static, "static")
-	if err != nil {
-		log.Fatalf("failed to get static fs: %v", err)
-	}
-
 	// Go's builtin table has no .m4a entry, so slim images would serve the timer
 	// sounds as application/octet-stream and browsers refuse to play them.
 	if err := mime.AddExtensionType(".m4a", "audio/mp4"); err != nil {
 		log.Fatalf("failed to register m4a mime type: %v", err)
 	}
 
-	r.Get("/", srv.handleIndex)
-	r.Get("/cook", srv.handleCookView)
-	r.Get("/export.cook", srv.handleCookExport)
-	r.Get("/recipe", srv.handleRecipeQuery)
-	r.Get("/userscript", srv.handleUserscript)
-	r.Get("/status", srv.handleStatus)
-	r.Get("/flagged", srv.handleFlagged)
-	r.Get("/flag", srv.handleFlag)
-	r.Get("/*", srv.handleRecipePath)
-	r.Handle("/static/*", http.StripPrefix("/static/", http.FileServer(http.FS(staticContent))))
-
 	addr := fmt.Sprintf(":%d", *port)
 	log.Printf("http://localhost:%d", *port)
-	if err := http.ListenAndServe(addr, r); err != nil {
+	if err := http.ListenAndServe(addr, srv.routes()); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func parseTemplates() (*template.Template, error) {
+	return template.New("").Funcs(template.FuncMap{
+		"fmtDuration":      models.FormatDuration,
+		"cleanSource":      cleanSource,
+		"groupIngredients": groupIngredients,
+		"trimProto":        func(s string) string { return strings.TrimPrefix(strings.TrimPrefix(s, "https://"), "http://") },
+		"shortHash":        func(s string) string { return s[:min(len(s), 7)] },
+	}).ParseFS(ui.Templates, "templates/*.html")
+}
+
+func (s *Server) routes() http.Handler {
+	staticContent, err := fs.Sub(ui.Static, "static")
+	if err != nil {
+		log.Fatalf("failed to get static fs: %v", err)
+	}
+
+	r := chi.NewRouter()
+	r.Use(middleware.Logger)
+	r.Use(middleware.Recoverer)
+	r.Use(middleware.CleanPath)
+
+	r.Get("/", s.handleIndex)
+	r.Get("/health", s.handleHealth)
+	r.Get("/cook", s.handleCookView)
+	r.Get("/export.cook", s.handleCookExport)
+	r.Get("/recipe", s.handleRecipeQuery)
+	r.Get("/userscript", s.handleUserscript)
+	r.Get("/status", s.handleStatus)
+	r.Get("/flagged", s.handleFlagged)
+	r.Get("/flag", s.handleFlag)
+	r.Get("/*", s.handleRecipePath)
+	r.Handle("/static/*", http.StripPrefix("/static/", http.FileServer(http.FS(staticContent))))
+	return r
 }
 
 type Server struct {
@@ -171,6 +180,18 @@ func redirectToPage(w http.ResponseWriter, r *http.Request, target string, statu
 		}
 	}
 	http.Redirect(w, r, location.String(), status)
+}
+
+// handleHealth leaves out FlareSolverr and recipe sites, whose outages aren't pear's.
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if err := s.cache.Check(ctx); err != nil {
+		log.Printf("health: %v", err)
+		http.Error(w, "can't read the recipe database", http.StatusServiceUnavailable)
+		return
+	}
+	fmt.Fprintln(w, "ok")
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {

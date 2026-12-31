@@ -52,7 +52,6 @@ func main() {
 	tmpl, err := template.New("").Funcs(template.FuncMap{
 		"fmtDuration": models.FormatDuration,
 		"cleanSource": cleanSource,
-		"renderStep":  renderStep,
 		"cookHighlight": cookHighlight,
 		"groupIngredients": groupIngredients,
 		"json":        func(v string) string { b, _ := json.Marshal(v); return string(b) },
@@ -366,6 +365,7 @@ func (s *Server) renderRecipe(w http.ResponseWriter, recipe *models.Recipe, targ
 	filename := strings.ReplaceAll(recipe.Name, " ", "-") + ".cook"
 	data := map[string]interface{}{
 		"Recipe":     recipe,
+		"Steps":      renderSteps(recipe),
 		"TargetURL": targetURL,
 		"Filename":  filename,
 		"GitHash":    s.gitHash,
@@ -530,12 +530,16 @@ func cleanSource(rawURL string) map[string]string {
 	return map[string]string{"host": host, "path": path}
 }
 
-func renderStep(text string, ingredients []models.Ingredient, lang string) template.HTML {
-	if lang == "" || lang == "en" || strings.HasPrefix(lang, "en-") {
-		annotated := cooklang.AnnotateStepForDisplay(text, ingredients)
-		return cooklang.ParseAndRender(annotated)
+func renderSteps(r *models.Recipe) []template.HTML {
+	annotate := cooklang.NewIndex(r).Annotate
+	if r.Language != "" && r.Language != "en" && !strings.HasPrefix(r.Language, "en-") {
+		annotate = func(text string) string { return cooklang.AnnotateTimersOnly(text, r.Language) }
 	}
-	return cooklang.ParseAndRender(cooklang.AnnotateTimersOnly(text, lang))
+	steps := make([]template.HTML, len(r.Instructions))
+	for i, step := range r.Instructions {
+		steps[i] = cooklang.ParseAndRender(annotate(step.Text))
+	}
+	return steps
 }
 
 func groupIngredients(ings []models.Ingredient) []ingredientGroup {

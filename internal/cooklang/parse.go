@@ -73,8 +73,9 @@ func highlightCookSyntax(line string) string {
 	var spans []span
 	for _, step := range recipe.Steps {
 		dirs := step.Directions
+		names := finder{text: dirs, whole: isWordBoundary}
 		for _, ing := range step.Ingredients {
-			idx := strings.Index(dirs, ing.Name)
+			idx := names.next(ing.Name)
 			if idx >= 0 {
 				name := escHTML(ing.Name)
 				if ing.Amount.QuantityRaw != "" {
@@ -93,9 +94,10 @@ func highlightCookSyntax(line string) string {
 				}
 			}
 		}
+		times := finder{text: dirs, whole: isTimeBoundary}
 		for _, tmr := range step.Timers {
 			search := formatTimerSearch(tmr.Duration, tmr.Unit)
-			idx := strings.Index(dirs, search)
+			idx := times.next(search)
 			if idx >= 0 {
 				qty := escHTML(strconv.FormatFloat(tmr.Duration, 'f', -1, 64))
 				unit := escHTML(tmr.Unit)
@@ -257,6 +259,7 @@ func renderStep(step cooklang.Step, sb *strings.Builder) {
 
 	var spans []htmlSpan
 
+	names := finder{text: dirs, whole: isWordBoundary}
 	for _, ing := range step.Ingredients {
 		display := ing.Name
 		if ing.Amount.QuantityRaw != "" {
@@ -272,7 +275,7 @@ func renderStep(step cooklang.Step, sb *strings.Builder) {
 			}
 			display = qty + " " + ing.Name
 		}
-		idx := strings.Index(dirs, ing.Name)
+		idx := names.next(ing.Name)
 		if idx >= 0 {
 			spans = append(spans, htmlSpan{
 				start: idx,
@@ -282,11 +285,12 @@ func renderStep(step cooklang.Step, sb *strings.Builder) {
 		}
 	}
 
+	times := finder{text: dirs, whole: isTimeBoundary}
 	for _, tmr := range step.Timers {
 		search := formatTimerSearch(tmr.Duration, tmr.Unit)
 		display := search
 		secs := timerSeconds(tmr.Duration, tmr.Unit)
-		idx := strings.Index(dirs, search)
+		idx := times.next(search)
 		if idx >= 0 {
 			spans = append(spans, htmlSpan{
 				start: idx,
@@ -340,6 +344,44 @@ func renderStep(step cooklang.Step, sb *strings.Builder) {
 	if pos < len(dirs) {
 		sb.WriteString(escHTML(dirs[pos:]))
 	}
+}
+
+// maxMisses is how many names a step can fail to find before the rest are skipped. Each
+// miss reads to the end of the step, so a hostile one could repeat that endlessly.
+const maxMisses = 50
+
+// finder looks up names in the order the parser lists them, which is the order they
+// appear, so it never looks back.
+type finder struct {
+	text   string
+	whole  func(text string, start, end int) bool
+	pos    int
+	misses int
+}
+
+// next returns where s next appears as a whole word, or -1.
+func (f *finder) next(s string) int {
+	if s == "" || f.misses >= maxMisses {
+		return -1
+	}
+	for from := f.pos; ; {
+		at := strings.Index(f.text[from:], s)
+		if at < 0 {
+			f.misses++
+			return -1
+		}
+		start := from + at
+		if f.whole(f.text, start, start+len(s)) {
+			f.pos = start + len(s)
+			return start
+		}
+		from = start + 1
+	}
+}
+
+// isTimeBoundary rejects the "5 minutes" in "15 minutes" and "10-5 minutes".
+func isTimeBoundary(text string, start, end int) bool {
+	return start == 0 || !strings.ContainsRune("0123456789-", rune(text[start-1]))
 }
 
 func formatTimerSearch(duration float64, unit string) string {

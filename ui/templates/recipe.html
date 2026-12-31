@@ -87,8 +87,8 @@
 <div class="section">
   <h3>Instructions</h3>
   <ol class="instruction-list">
-    {{range .Recipe.Instructions}}
-    <li>{{renderStep .Text $.Recipe.Ingredients $.Recipe.Language}}</li>
+    {{range .Steps}}
+    <li>{{.}}</li>
     {{end}}
   </ol>
 </div>

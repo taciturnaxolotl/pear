@@ -1,10 +1,14 @@
 package cooklang
 
 import (
+	"bytes"
+	"cmp"
 	"fmt"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"tangled.org/dunkirk.sh/pear/internal/models"
 )
@@ -25,12 +29,12 @@ func Export(recipe *models.Recipe) string {
 	}
 	sb.WriteString("---\n\n")
 
-	ingredientIndex := buildIngredientIndex(recipe.Ingredients)
+	ingredientIndex := NewIndex(recipe)
 	matched := make(map[string]bool)
 
 	if len(recipe.Instructions) > 0 {
 		for i, step := range recipe.Instructions {
-			annotated, stepMatched := annotateStep(step.Text, ingredientIndex)
+			annotated, stepMatched := ingredientIndex.annotate(step.Text)
 			for k := range stepMatched {
 				matched[k] = true
 			}
@@ -123,60 +127,102 @@ func AnnotateTimersOnly(text string, lang string) string {
 	return annotated
 }
 
-func AnnotateStepForDisplay(text string, ingredients []models.Ingredient) string {
-	index := buildIngredientIndex(ingredients)
-	annotated, _ := annotateStep(text, index)
+// maxSearch bounds the work of finding every ingredient in every step, in bytes looked
+// at. Real recipes stay far below it, so only absurdly long ones lose their highlights.
+const maxSearch = 20_000_000
+
+// Index finds a recipe's ingredients in the text of its steps.
+type Index struct {
+	names []indexedName
+}
+
+type indexedName struct {
+	key    string
+	search []string // lowercase, most specific first
+	ref    string
+}
+
+func NewIndex(recipe *models.Recipe) *Index {
+	size := 0
+	for _, step := range recipe.Instructions {
+		size += len(step.Text) + 1
+	}
+	if size*len(recipe.Ingredients) > maxSearch {
+		return &Index{}
+	}
+
+	byKey := make(map[string]models.Ingredient)
+	for _, ing := range recipe.Ingredients {
+		if key := ingredientKey(ing); key != "" {
+			byKey[key] = ing
+		}
+	}
+	x := &Index{}
+	for key, ing := range byKey {
+		name := indexedName{key: key, ref: ingredientCookRefInStep(ing, key)}
+		for _, search := range searchNamesFor(key) {
+			name.search = append(name.search, lowerInPlace(search))
+		}
+		x.names = append(x.names, name)
+	}
+	// Longest first, so "unsalted butter" is claimed before "butter" looks for a place.
+	slices.SortFunc(x.names, func(a, b indexedName) int {
+		return cmp.Or(len(b.key)-len(a.key), strings.Compare(a.key, b.key))
+	})
+	return x
+}
+
+// lowerInPlace keeps every byte offset, unlike strings.ToLower, which can change the
+// length of letters like "İ".
+func lowerInPlace(s string) string {
+	return strings.Map(func(r rune) rune {
+		if lower := unicode.ToLower(r); utf8.RuneLen(lower) == utf8.RuneLen(r) {
+			return lower
+		}
+		return r
+	}, s)
+}
+
+// Annotate marks ingredients and times in a step with Cooklang syntax.
+func (x *Index) Annotate(text string) string {
+	annotated, _ := x.annotate(text)
 	return annotated
 }
 
-func annotateStep(text string, ingredients map[string]models.Ingredient) (string, map[string]bool) {
-	annotated := text
+type match struct {
+	start, end int
+	ref        string
+}
+
+func (x *Index) annotate(text string) (string, map[string]bool) {
+	text = strings.ToValidUTF8(text, "\uFFFD")
+	free := []byte(lowerInPlace(text))
 	matched := make(map[string]bool)
-
-	type match struct {
-		start int
-		end   int
-		repl  string
-		key   string
-	}
-
 	var matches []match
-
-	for key, ing := range ingredients {
-		searchNames := searchNamesFor(key)
-		for _, searchName := range searchNames {
-			lowerText := strings.ToLower(annotated)
-			lowerSearch := strings.ToLower(searchName)
-
-			idx := 0
-			for {
-				pos := strings.Index(lowerText[idx:], lowerSearch)
-				if pos < 0 {
-					break
+	for _, name := range x.names {
+		for _, search := range name.search {
+			if start := findFree(text, free, search); start >= 0 {
+				end := start + len(search)
+				matches = append(matches, match{start, end, name.ref})
+				for i := start; i < end; i++ {
+					free[i] = 0xFF // never part of valid text
 				}
-				pos += idx
-
-				if isWordBoundary(annotated, pos, pos+len(searchName)) {
-					cookRef := ingredientCookRefInStep(ing, key)
-					matches = append(matches, match{start: pos, end: pos + len(searchName), repl: cookRef, key: key})
-					matched[key] = true
-					break
-				}
-				idx = pos + 1
-			}
-			if matched[key] {
+				matched[name.key] = true
 				break
 			}
 		}
 	}
+	slices.SortFunc(matches, func(a, b match) int { return a.start - b.start })
 
-	sort.Slice(matches, func(i, j int) bool {
-		return matches[i].start > matches[j].start
-	})
-
+	var sb strings.Builder
+	end := 0
 	for _, m := range matches {
-		annotated = annotated[:m.start] + m.repl + annotated[m.end:]
+		sb.WriteString(text[end:m.start])
+		sb.WriteString(m.ref)
+		end = m.end
 	}
+	sb.WriteString(text[end:])
+	annotated := sb.String()
 
 	annotated = timeRangeExportRe.ReplaceAllStringFunc(annotated, func(matchStr string) string {
 		parts := timeRangeExportRe.FindStringSubmatch(matchStr)
@@ -219,6 +265,22 @@ func normalizeTimeUnit(unit string) string {
 		return "hour"
 	default:
 		return unit
+	}
+}
+
+// findFree returns where name first appears as a whole word of text, or -1. free is text
+// with the places already taken blanked out.
+func findFree(text string, free []byte, name string) int {
+	for from := 0; ; {
+		at := bytes.Index(free[from:], []byte(name))
+		if at < 0 {
+			return -1
+		}
+		start := from + at
+		if isWordBoundary(text, start, start+len(name)) {
+			return start
+		}
+		from = start + 1
 	}
 }
 
@@ -301,17 +363,6 @@ func ingredientCookRefInStep(ing models.Ingredient, key string) string {
 		return fmt.Sprintf("@%s{}", key)
 	}
 	return fmt.Sprintf("@%s", key)
-}
-
-func buildIngredientIndex(ingredients []models.Ingredient) map[string]models.Ingredient {
-	index := make(map[string]models.Ingredient)
-	for _, ing := range ingredients {
-		key := ingredientKey(ing)
-		if key != "" {
-			index[key] = ing
-		}
-	}
-	return index
 }
 
 var ingredientPrefixRe = regexp.MustCompile(`^(?i)(\d+\s*\d*/?\d*\s+)?(?:of\s+)?(.+)$`)

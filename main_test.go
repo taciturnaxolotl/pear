@@ -85,6 +85,11 @@ func TestRedirectsStayOnPear(t *testing.T) {
 		"/\t/evil.example":              "/evil.example",
 		" \n//evil.example":             "/evil.example",
 		"https://https://evil.example/": "/evil.example/",
+		`./\evil.example`:               "/%5Cevil.example",
+		`x/../\evil.example/a`:          "/%5Cevil.example/a",
+		"x/../\t/evil.example":          "/%09/evil.example",
+		"x/..//evil.example":            "/evil.example",
+		"example.com/crème brûlée?a=b":  "/example.com/cr%c3%a8me%20br%c3%bbl%c3%a9e?a=b",
 	} {
 		u := &url.URL{Path: "/", RawQuery: url.Values{"url": {target}}.Encode()}
 		for name, h := range map[string]http.HandlerFunc{"index": s.handleIndex, "recipe": s.handleRecipeQuery} {
@@ -94,13 +99,16 @@ func TestRedirectsStayOnPear(t *testing.T) {
 		}
 	}
 	for path, want := range map[string]string{
-		"/example.com/pie":  "/example.com/pie",
-		"//evil.example/":   "/evil.example/",
-		`/\evil.example/`:   "/evil.example/",
-		"/\t/evil.example/": "/evil.example/",
+		"/example.com/pie":     "/example.com/pie",
+		"//evil.example/":      "/evil.example/",
+		`/\evil.example/`:      "/evil.example/",
+		"/\t/evil.example/":    "/evil.example/",
+		`/x/../\evil.example/`: "/%5Cevil.example/",
 	} {
-		if got := pagePath(path); got != want {
-			t.Errorf("pagePath(%q) = %q, want %q", path, got, want)
+		w := httptest.NewRecorder()
+		redirectToPage(w, httptest.NewRequest("GET", "/", nil), path, http.StatusSeeOther)
+		if got := w.Header().Get("Location"); got != want {
+			t.Errorf("path %q went to %q, want %q", path, got, want)
 		}
 	}
 }

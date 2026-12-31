@@ -159,10 +159,24 @@ func pagePath(target string) string {
 	}
 }
 
+// redirectToPage escapes what browsers treat as a slash or drop, since http.Redirect
+// resolves "x/../" and could otherwise bring one to the front of the path.
+func redirectToPage(w http.ResponseWriter, r *http.Request, target string, status int) {
+	var location strings.Builder
+	for _, c := range []byte(pagePath(target)) {
+		if c <= ' ' || c == '\\' || c == 0x7F {
+			fmt.Fprintf(&location, "%%%02X", c)
+		} else {
+			location.WriteByte(c)
+		}
+	}
+	http.Redirect(w, r, location.String(), status)
+}
+
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	targetURL := r.URL.Query().Get("url")
 	if targetURL != "" {
-		http.Redirect(w, r, pagePath(targetURL), http.StatusFound)
+		redirectToPage(w, r, targetURL, http.StatusFound)
 		return
 	}
 
@@ -198,7 +212,7 @@ func (s *Server) handleRecipeQuery(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	http.Redirect(w, r, pagePath(targetURL), http.StatusMovedPermanently)
+	redirectToPage(w, r, targetURL, http.StatusMovedPermanently)
 }
 
 func (s *Server) handleRecipePath(w http.ResponseWriter, r *http.Request) {
@@ -213,7 +227,7 @@ func (s *Server) handleRecipePath(w http.ResponseWriter, r *http.Request) {
 	// Handle ?unflag query param
 	if r.URL.Query().Has("unflag") {
 		s.cache.Unflag(targetURL)
-		http.Redirect(w, r, path, http.StatusSeeOther)
+		redirectToPage(w, r, path, http.StatusSeeOther)
 		return
 	}
 
@@ -224,7 +238,7 @@ func (s *Server) handleRecipePath(w http.ResponseWriter, r *http.Request) {
 		delete(s.failed, targetURL)
 		s.failedMu.Unlock()
 		// Redirect to same path without query params to avoid loop
-		http.Redirect(w, r, path, http.StatusSeeOther)
+		redirectToPage(w, r, path, http.StatusSeeOther)
 		return
 	}
 

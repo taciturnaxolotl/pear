@@ -52,7 +52,6 @@ func main() {
 	tmpl, err := template.New("").Funcs(template.FuncMap{
 		"fmtDuration": models.FormatDuration,
 		"cleanSource": cleanSource,
-		"cookHighlight": cookHighlight,
 		"groupIngredients": groupIngredients,
 		"json":        func(v string) string { b, _ := json.Marshal(v); return string(b) },
 		"trimProto":   func(s string) string { return strings.TrimPrefix(strings.TrimPrefix(s, "https://"), "http://") },
@@ -401,13 +400,13 @@ func (s *Server) handleCookView(w http.ResponseWriter, r *http.Request) {
 		recipe = result.Recipe
 	}
 
-	cook := cooklang.Export(recipe)
 	filename := strings.ReplaceAll(recipe.Name, " ", "-") + ".cook"
 
 	data := map[string]interface{}{
 		"Recipe":     recipe,
 		"TargetURL":  targetURL,
-		"CookFile":   cook,
+		"CookFile":   cooklang.Export(recipe),
+		"CookHTML":   cooklang.HighlightExport(recipe),
 		"Filename":  filename,
 		"GitHash":    s.gitHash,
 		"BaseURL":   s.baseURL,
@@ -562,10 +561,6 @@ type ingredientGroup struct {
 	Name     string
 	Items    []models.Ingredient
 	StartIdx int
-}
-
-func cookHighlight(raw string) template.HTML {
-	return cooklang.Highlight(raw)
 }
 
 func recipeToJSONLD(r *models.Recipe) map[string]interface{} {

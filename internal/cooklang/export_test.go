@@ -95,3 +95,39 @@ func TestStepsFullOfMissesGiveUp(t *testing.T) {
 		t.Errorf("kept searching after %d misses", maxMisses)
 	}
 }
+
+func TestSignsInTheTextSurvive(t *testing.T) {
+	r := &models.Recipe{Ingredients: []models.Ingredient{
+		{Quantity: "200", Unit: "g", Name: "flour"},
+		{Quantity: "1", Name: "#10 can tomatoes"},
+		{Quantity: "50%", Unit: "cup", Name: "cream {35%}"},
+	}}
+	for text, want := range map[string]string{
+		"Add ~200 g flour.":            `Add ~200 g <span class="ing">200 g flour</span>.`,
+		"Heat to ~180C, then rest.":    `Heat to ~180C, then rest.`,
+		"Bake ~10 minutes.":            `Bake ~<span class="tmr" data-seconds="600">10 minutes</span>.`,
+		"Use a #10 can.":               `Use a #10 can.`,
+		"Open the #10 can tomatoes.":   `Open the <span class="ing">1 #10 can tomatoes</span>.`,
+		"Pour in cream {35%}.":         `Pour in <span class="ing">50% cup cream {35%}</span>.`,
+		"Tag me @bob or bob@x.com.":    `Tag me @bob or bob@x.com.`,
+		"Mix [- slowly -] and {stir}.": `Mix [- slowly -] and {stir}.`,
+	} {
+		r.Instructions = []models.Instruction{{Text: text}}
+		if got := RenderStepHTML(NewIndex(r).Annotate(text)); got != want {
+			t.Errorf("page, %q\n  got  %s\n  want %s", text, got, want)
+		}
+		if strings.ContainsAny(Export(r)+string(HighlightExport(r)), signsHidden) {
+			t.Errorf(".cook, %q leaked a stand-in character", text)
+		}
+	}
+
+	r = &models.Recipe{Instructions: []models.Instruction{{Text: "Add ~200 g flour from a #10 can."}}}
+	for view, out := range map[string]string{"file": Export(r), "view": string(HighlightExport(r))} {
+		if !strings.Contains(out, "Add ~200 g flour from a #10 can.") {
+			t.Errorf(".cook %s changed the text: %s", view, out)
+		}
+	}
+	if got := RenderStepHTML(AnnotateTimersOnly("Cuire ~10 minutes à ~180C.", "fr")); got != `Cuire ~<span class="tmr" data-seconds="600">10 minutes</span> à ~180C.` {
+		t.Errorf("french: %s", got)
+	}
+}

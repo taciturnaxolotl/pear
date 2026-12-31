@@ -175,7 +175,12 @@ func regexHighlight(line string) string {
 	return out
 }
 
+// ParseAndRender turns an annotated step into HTML, with the site's own signs restored.
 func ParseAndRender(text string) template.HTML {
+	return template.HTML(showSigns.Replace(string(renderText(text))))
+}
+
+func renderText(text string) template.HTML {
 	if strings.TrimSpace(text) == "" {
 		return template.HTML("")
 	}

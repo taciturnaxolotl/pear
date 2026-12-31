@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
+	"html/template"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,7 +14,44 @@ import (
 	"tangled.org/dunkirk.sh/pear/internal/models"
 )
 
+// Signs that mean something in Cooklang are swapped for private-use characters while a
+// site's own text goes through it, or "~200 g" would be read as a timer.
+const (
+	signs       = "@#~{}%["
+	signsHidden = "\uE000\uE001\uE002\uE003\uE004\uE005\uE006"
+)
+
+var hideSigns, showSigns = signReplacers()
+
+func signReplacers() (hide, show *strings.Replacer) {
+	var hiding, showing []string
+	hidden := []rune(signsHidden)
+	for i, sign := range []rune(signs) {
+		hiding = append(hiding, string(sign), string(hidden[i]))
+		showing = append(showing, string(hidden[i]), string(sign))
+	}
+	return strings.NewReplacer(hiding...), strings.NewReplacer(showing...)
+}
+
+func hideIngredient(ing models.Ingredient) models.Ingredient {
+	ing.RawText = hideSigns.Replace(ing.RawText)
+	ing.Quantity = hideSigns.Replace(ing.Quantity)
+	ing.Unit = hideSigns.Replace(ing.Unit)
+	ing.Name = hideSigns.Replace(ing.Name)
+	return ing
+}
+
+// Export returns the recipe as a Cooklang file.
 func Export(recipe *models.Recipe) string {
+	return showSigns.Replace(export(recipe))
+}
+
+// HighlightExport returns the same file as HTML with its syntax highlighted.
+func HighlightExport(recipe *models.Recipe) template.HTML {
+	return template.HTML(showSigns.Replace(string(Highlight(export(recipe)))))
+}
+
+func export(recipe *models.Recipe) string {
 	var sb strings.Builder
 
 	sb.WriteString("---\n")
@@ -47,6 +85,7 @@ func Export(recipe *models.Recipe) string {
 
 	var unmatched []models.Ingredient
 	for _, ing := range recipe.Ingredients {
+		ing = hideIngredient(ing)
 		key := ingredientKey(ing)
 		if !matched[key] {
 			unmatched = append(unmatched, ing)
@@ -96,6 +135,7 @@ var frTimeRangeExportRe = regexp.MustCompile(`(?i)\b(\d+-\d+)\s*(secondes?|minut
 var frTimeRe = regexp.MustCompile(`(?i)(^|[^0-9-])(\d+)\s*(secondes?|minutes?|mins?|heures?|h)\b`)
 
 func AnnotateTimersOnly(text string, lang string) string {
+	text = hideSigns.Replace(text)
 	rangeRe, timeReLang := timeRangeExportRe, timeRe
 	if strings.HasPrefix(lang, "fr") {
 		rangeRe, timeReLang = frTimeRangeExportRe, frTimeRe
@@ -153,6 +193,7 @@ func NewIndex(recipe *models.Recipe) *Index {
 
 	byKey := make(map[string]models.Ingredient)
 	for _, ing := range recipe.Ingredients {
+		ing = hideIngredient(ing)
 		if key := ingredientKey(ing); key != "" {
 			byKey[key] = ing
 		}
@@ -195,7 +236,7 @@ type match struct {
 }
 
 func (x *Index) annotate(text string) (string, map[string]bool) {
-	text = strings.ToValidUTF8(text, "\uFFFD")
+	text = hideSigns.Replace(strings.ToValidUTF8(text, "\uFFFD"))
 	free := []byte(lowerInPlace(text))
 	matched := make(map[string]bool)
 	var matches []match

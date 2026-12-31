@@ -52,32 +52,59 @@ type CachedRecipe struct {
 // one bracket of its own; real nesting such as "(2 cups (packed))" is left alone.
 var doubledParens = regexp.MustCompile(`\(\(((?:[^()]|\([^()]*\))*)\)\)`)
 
+// A typed "--" starts a comment in Cooklang, which would swallow the rest of a step.
+var (
+	dashRange = regexp.MustCompile(`(\d)-{2,}(\d)`)
+	dashRun   = regexp.MustCompile(`-{2,}`)
+)
+
 func tidyText(s string) string {
-	s = html.UnescapeString(s)
+	s = dashRange.ReplaceAllString(html.UnescapeString(s), "$1-$2")
+	s = dashRun.ReplaceAllString(s, "—")
 	return doubledParens.ReplaceAllString(s, "($1)")
 }
 
 // The space before a number is optional: lost line breaks leave "paper.3. In a bowl".
-var stepMarker = regexp.MustCompile(`(?:^|\n|[.!?:;)\]"”])\s*(\d{1,2})[.)]\s*(\p{L})`)
+var stepMarker = regexp.MustCompile(`[\n.!?:;)\]"”]\s*((\d{1,2})[.)])(?:\s|\p{L})`)
 
 // splitNumberedSteps splits text that opens with "1." wherever the count continues.
 func splitNumberedSteps(s string) []string {
-	s = strings.TrimSpace(s)
+	whole := strings.TrimSpace(strings.ReplaceAll(s, "\u00a0", " "))
+	rest := "\n" + whole
 	var steps []string
-	body := 0
-	for _, m := range stepMarker.FindAllStringSubmatchIndex(s, -1) {
-		number, opensText := s[m[2]:m[3]], m[2] == 0
-		if number != strconv.Itoa(len(steps)+1) || opensText != (len(steps) == 0) {
+	var style byte // "1." or "1)", so a list inside a step isn't counted
+	for from := 0; ; {
+		m := stepMarker.FindStringSubmatchIndex(rest[from:])
+		if m == nil {
+			break
+		}
+		number, _ := strconv.Atoi(rest[from+m[4] : from+m[5]])
+		want := len(steps) + 1
+		mark := rest[from+m[3]-1]
+		if want > 1 && mark != style {
+			from += m[5]
 			continue
 		}
-		if len(steps) > 0 {
-			steps[len(steps)-1] = strings.TrimSpace(s[body:m[2]])
+		if number == want+1 {
+			return []string{whole} // the count skipped a step, so don't trust it
 		}
-		body = m[4]
-		steps = append(steps, s[body:])
+		if number != want {
+			from += m[5] // its full stop may be what comes before the real marker
+			continue
+		}
+		before := strings.TrimSpace(rest[:from+m[2]])
+		if want == 1 && before != "" {
+			return []string{whole}
+		}
+		style = mark
+		if want > 1 {
+			steps[want-2] = before
+		}
+		rest, from = rest[from+m[3]:], 0
+		steps = append(steps, strings.TrimSpace(rest))
 	}
 	if len(steps) < 2 {
-		return []string{s}
+		return []string{whole}
 	}
 	return steps
 }

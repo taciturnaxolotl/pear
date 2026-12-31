@@ -74,6 +74,16 @@ func TestNormalizeSplitsNumberedSteps(t *testing.T) {
 		},
 		{"1) Mix\n2) Bake", []string{"Mix", "Bake"}},
 
+		{"1. Mix. 2. (Optional) Chill. 3. 10 minutes later, shape. 4. Bake.", []string{"Mix.", "(Optional) Chill.", "10 minutes later, shape.", "Bake."}},
+		{"1. Start at 4:30. 2. Bake.", []string{"Start at 4:30.", "Bake."}},
+
+		{"1. Mix. 2. Choose: 1) red; 2) green; 3) blue. 3. Bake.", []string{"Mix.", "Choose: 1) red; 2) green; 3) blue.", "Bake."}},
+		{"1. Mix. 2. Follow the pack: 4) is best.", []string{"Mix.", "Follow the pack: 4) is best."}},
+		{"1.\u00a0Mix. 2.\u00a0Bake.", []string{"Mix.", "Bake."}},
+
+		// a count that skips a step is not trusted
+		{"1. Mix. 2. Knead. 4. Bake.", []string{"1. Mix. 2. Knead. 4. Bake."}},
+
 		// ordinary steps must survive untouched
 		{"Add 1.5 cups flour. 2. Stir.", []string{"Add 1.5 cups flour. 2. Stir."}},
 		{"1. Mix for 2. Then rest.", []string{"1. Mix for 2. Then rest."}},
@@ -99,8 +109,8 @@ func TestYieldLabel(t *testing.T) {
 		"6":                   "Serves 6",
 		"4-6":                 "Serves 4-6",
 		"4 to 6":              "Serves 4 to 6",
-		"4 à 6":               "Serves 4 à 6",
 		"1 loaf (8 servings)": "1 loaf (8 servings)",
+		"4 à 6":               "Serves 4 à 6",
 		"24 cookies":          "24 cookies",
 		"4 personnes":         "4 personnes",
 		"":                    "",
@@ -126,5 +136,17 @@ func TestNormalizeCleansSpacingAndYield(t *testing.T) {
 	}
 	if got := r.Instructions[0].Text; got != "Slice. Press." {
 		t.Errorf("step = %q", got)
+	}
+}
+
+func TestTypedDashes(t *testing.T) {
+	for in, want := range map[string]string{
+		"Bake 20--25 minutes": "Bake 20-25 minutes",
+		"Mix -- gently":       "Mix — gently",
+		"all-purpose flour":   "all-purpose flour",
+	} {
+		if got := tidyText(in); got != want {
+			t.Errorf("tidyText(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

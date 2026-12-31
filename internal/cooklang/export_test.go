@@ -16,3 +16,13 @@ func TestExportFormatsTimes(t *testing.T) {
 		t.Errorf("zero cook time should be left out:\n%s", out)
 	}
 }
+
+func TestTypedDashesDoNotHideText(t *testing.T) {
+	for _, text := range []string{"Mix the dough.\n-- see notes\nBake it.", "Mix -- gently -- then Bake it."} {
+		r := &models.Recipe{Instructions: []models.Instruction{{Text: text}}}
+		r.Normalize()
+		if out := RenderStepHTML(AnnotateStepForDisplay(r.Instructions[0].Text, nil)); !strings.Contains(out, "Bake it.") {
+			t.Errorf("%q rendered as %q", text, out)
+		}
+	}
+}

@@ -85,7 +85,7 @@ func parseJSONLD(content string) *models.Recipe {
 	recipe.PrepTime = strVal(m, "prepTime")
 	recipe.CookTime = strVal(m, "cookTime")
 	recipe.TotalTime = strVal(m, "totalTime")
-	recipe.Yield = cleanYield(longestVal(m, "recipeYield"))
+	recipe.Yield = pickYield(m["recipeYield"])
 
 	if img := extractImage(m); img != "" {
 		recipe.ImageURL = img
@@ -419,19 +419,30 @@ func cleanYield(yield string) string {
 	return yield
 }
 
-// longestVal picks the most descriptive entry of a list like ["1", "1 loaf (8 servings)"].
-func longestVal(m map[string]interface{}, key string) string {
-	items, ok := m[key].([]interface{})
+// pickYield prefers an entry that names its unit, from lists like ["1", "1 loaf"],
+// then the fullest count, from lists like ["6", "6 to 8"].
+func pickYield(raw interface{}) string {
+	entries, ok := raw.([]interface{})
 	if !ok {
-		return strVal(m, key)
+		entries = []interface{}{raw}
 	}
-	longest := ""
-	for _, item := range items {
-		if s := fmt.Sprintf("%v", item); len(s) > len(longest) {
-			longest = s
+	count := ""
+	for _, entry := range entries {
+		var yield string
+		switch v := entry.(type) {
+		case string:
+			yield = cleanYield(v)
+		case float64:
+			yield = fmt.Sprint(v)
+		}
+		if yield != "" && !models.IsBareCount(yield) {
+			return yield
+		}
+		if len(yield) > len(count) {
+			count = yield
 		}
 	}
-	return longest
+	return count
 }
 
 func strVal(m map[string]interface{}, key string) string {

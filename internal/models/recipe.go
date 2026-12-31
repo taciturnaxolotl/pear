@@ -88,11 +88,16 @@ func squashSpace(s string) string {
 
 var yieldPrefix = regexp.MustCompile(`(?i)^(?:serves|servings?|yields?|makes)\s*:\s*`)
 
-var bareCount = regexp.MustCompile(`(?i)^(?:[\d\s+–-]|to|or|about)+$`)
+var bareCount = regexp.MustCompile(`(?i)^(?:[\d\s+–-]|to|or|about|à|bis)+$`)
+
+// IsBareCount reports whether a yield is only a number or range, with no unit.
+func IsBareCount(yield string) bool {
+	return bareCount.MatchString(yield)
+}
 
 // YieldLabel says "Serves" only for a bare count; "1 loaf" already names its unit.
 func (r *Recipe) YieldLabel() string {
-	if bareCount.MatchString(r.Yield) {
+	if IsBareCount(r.Yield) {
 		return "Serves " + r.Yield
 	}
 	return r.Yield

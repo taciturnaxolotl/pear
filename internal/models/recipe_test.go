@@ -99,6 +99,7 @@ func TestYieldLabel(t *testing.T) {
 		"6":                   "Serves 6",
 		"4-6":                 "Serves 4-6",
 		"4 to 6":              "Serves 4 to 6",
+		"4 à 6":               "Serves 4 à 6",
 		"1 loaf (8 servings)": "1 loaf (8 servings)",
 		"24 cookies":          "24 cookies",
 		"4 personnes":         "4 personnes",

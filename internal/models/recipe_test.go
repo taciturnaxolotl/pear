@@ -12,10 +12,14 @@ func TestTidyTextCollapsesDoubledParens(t *testing.T) {
 		{"2 eggs ((room temperature))", "2 eggs (room temperature)"},
 		{"salt ((to taste)) and pepper ((optional))", "salt (to taste) and pepper (optional)"},
 
+		// justonecookbook.com: the doubled note has brackets of its own
+		{"tofu ((9 oz; or use (momen) tofu))", "tofu (9 oz; or use (momen) tofu)"},
+
 		// genuine nesting and ordinary brackets must survive untouched
 		{"2 cups (packed) flour", "2 cups (packed) flour"},
 		{"1 cup sugar (see note (below))", "1 cup sugar (see note (below))"},
 		{"chicken (about 2 lb)", "chicken (about 2 lb)"},
+		{"((a) or (b))", "((a) or (b))"},
 		{"no brackets here", "no brackets here"},
 		{"unbalanced ((oops)", "unbalanced ((oops)"},
 
@@ -103,5 +107,23 @@ func TestYieldLabel(t *testing.T) {
 		if got := (&Recipe{Yield: in}).YieldLabel(); got != want {
 			t.Errorf("YieldLabel(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestNormalizeCleansSpacingAndYield(t *testing.T) {
+	r := &Recipe{
+		Yield:        "Servings:8 to 10",                             // smittenkitchen.com
+		Ingredients:  []Ingredient{{RawText: "2   cups    flour"}},   // food.com
+		Instructions: []Instruction{{Text: "Slice. \r\n\r\nPress."}}, // marmiton.org
+	}
+	r.Normalize()
+	if got := r.YieldLabel(); got != "Serves 8 to 10" {
+		t.Errorf("yield = %q", got)
+	}
+	if got := r.Ingredients[0].RawText; got != "2 cups flour" {
+		t.Errorf("ingredient = %q", got)
+	}
+	if got := r.Instructions[0].Text; got != "Slice. Press." {
+		t.Errorf("step = %q", got)
 	}
 }

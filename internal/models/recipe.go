@@ -48,9 +48,9 @@ type CachedRecipe struct {
 // pair, like "((or lemon juice))". Recipe plugins produce these when an author
 // already bracketed a note and the plugin adds its own brackets while building
 // the machine-readable copy of the recipe; the page itself renders the note
-// correctly, so only the data we consume is affected. The inner group must be
-// bracket-free, which leaves real nesting such as "(2 cups (packed))" alone.
-var doubledParens = regexp.MustCompile(`\(\(([^()]*)\)\)`)
+// correctly, so only the data we consume is affected. The note may hold
+// one bracket of its own; real nesting such as "(2 cups (packed))" is left alone.
+var doubledParens = regexp.MustCompile(`\(\(((?:[^()]|\([^()]*\))*)\)\)`)
 
 func tidyText(s string) string {
 	s = html.UnescapeString(s)
@@ -82,6 +82,12 @@ func splitNumberedSteps(s string) []string {
 	return steps
 }
 
+func squashSpace(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+var yieldPrefix = regexp.MustCompile(`(?i)^(?:serves|servings?|yields?|makes)\s*:\s*`)
+
 var bareCount = regexp.MustCompile(`(?i)^(?:[\d\s+–-]|to|or|about)+$`)
 
 // YieldLabel says "Serves" only for a bare count; "1 loaf" already names its unit.
@@ -93,17 +99,18 @@ func (r *Recipe) YieldLabel() string {
 }
 
 func (r *Recipe) Normalize() {
-	r.Name = tidyText(r.Name)
-	r.Description = tidyText(r.Description)
+	r.Name = squashSpace(tidyText(r.Name))
+	r.Description = squashSpace(tidyText(r.Description))
+	r.Yield = yieldPrefix.ReplaceAllString(squashSpace(tidyText(r.Yield)), "")
 	for i := range r.Ingredients {
-		r.Ingredients[i].RawText = tidyText(r.Ingredients[i].RawText)
-		r.Ingredients[i].Name = tidyText(r.Ingredients[i].Name)
-		r.Ingredients[i].Group = tidyText(r.Ingredients[i].Group)
+		r.Ingredients[i].RawText = squashSpace(tidyText(r.Ingredients[i].RawText))
+		r.Ingredients[i].Name = squashSpace(tidyText(r.Ingredients[i].Name))
+		r.Ingredients[i].Group = squashSpace(tidyText(r.Ingredients[i].Group))
 	}
 	var steps []Instruction
 	for _, step := range r.Instructions {
 		for _, text := range splitNumberedSteps(tidyText(step.Text)) {
-			steps = append(steps, Instruction{Text: text})
+			steps = append(steps, Instruction{Text: squashSpace(text)})
 		}
 	}
 	r.Instructions = steps

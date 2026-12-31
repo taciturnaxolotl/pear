@@ -478,6 +478,7 @@ func cleanYield(yield string) string {
 	yield = strings.TrimSpace(yield)
 	yield = strings.TrimSuffix(yield, " servings")
 	yield = strings.TrimSuffix(yield, " serving")
+	yield = strings.TrimSuffix(yield, " serving(s)")
 	return yield
 }
 

@@ -350,6 +350,9 @@ function startTimer() {
   if (timerRunning || timerAlarming) return;
   commitEdit();
   if (timerRemaining <= 0) return;
+  if ('Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission();
+  }
   timerRunning = true;
   setSegmentsEditable(false);
   timerToggle.textContent = 'Pause';
@@ -440,10 +443,6 @@ function closeTimer() {
 
 function updateTimerDisplay() {
   renderSegments(timerRemaining);
-}
-
-if ('Notification' in window && Notification.permission === 'default') {
-  Notification.requestPermission();
 }
 </script>
   </div>
